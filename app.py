@@ -41,19 +41,18 @@ button{background:#22c55e;color:#052e16;border:0;border-radius:10px;padding:12px
     <button id="rb" type="button">Reiniciar Jogo</button>
   </div>
 </div>
-<div class="hint">Use W A S D, setas ou mouse/touch • Segure Shift para dar sprint (diminui o tamanho)</div>
+<div class="hint">W A S D, setas ou mouse/touch • Shift dá sprint e diminui o tamanho • Coma frutas para crescer e engrossar</div>
 <script>
 const c=document.getElementById("c"),ctx=c.getContext("2d");
 const sc=document.getElementById("sc"),spState=document.getElementById("spState"),fr=document.getElementById("fr");
 const ov=document.getElementById("ov"),fs=document.getElementById("fs"),rb=document.getElementById("rb"),reasonEl=document.getElementById("reason");
-const MAP=1000,TILE=40,BASE_SPD=125,SPRINT_MULT=1.9,TURN_SPD=7.5,BODY_R=9.5,FRUIT_R=16;
-const MIN_LEN=36,START_LEN=85,SHRINK_RATE=26,ENEMY_COUNT=4;
+const MAP=1200,TILE=40,BASE_SPD=125,SPRINT_MULT=1.9,TURN_SPD=7.5,FRUIT_R=16;
+const MIN_LEN=36,START_LEN=85,SHRINK_RATE=26,ENEMY_COUNT=4,BASE_R=8.5,MAX_R=22;
 const FR=["🍎","🍌","🍇","🍓","🍊","🍉","🍍","🍒"];
 const E_COLS=[["#ef4444","#991b1b"],["#a855f7","#6b21a8"],["#f97316","#9a3412"],["#ec4899","#9d174d"]];
-const FLOWERS=Array.from({length:48},(_,i)=>({x:((i*83)%MAP),y:((i*137)%MAP),r:2.5+i%3,col:i%2?"#fef08a":"#fbcfe8"}));
+const FLOWERS=Array.from({length:56},(_,i)=>({x:((i*97)%MAP),y:((i*151)%MAP),r:2.5+i%3,col:i%2?"#fef08a":"#fbcfe8"}));
 let head,angle,targetPt=null,inputMode="mouse",keys={},trail=[],targetLen=START_LEN;
-let fruit={x:600,y:500,i:0},enemies=[],parts=[],score=0,bonusSpd=0,shiftHeld=false;
-let cam={x:240,y:240},lastT=0,over=false,raf;
+let fruits=[],parts=[],enemies=[],score=0,bonusSpd=0,shiftHeld=false,cam={x:0,y:0},lastT=0,over=false,raf;
 
 function normA(a){while(a>Math.PI)a-=Math.PI*2;while(a<-Math.PI)a+=Math.PI*2;return a;}
 function wrap(v){return (v%MAP+MAP)%MAP;}
@@ -63,15 +62,34 @@ function wDist(ax,ay,bx,by){
   if(dy>MAP/2)dy-=MAP;if(dy<-MAP/2)dy+=MAP;
   return {dx,dy,d:Math.hypot(dx,dy)};
 }
-function spawnFruit(){
+function playerRadius(){
+  return Math.min(MAX_R,BASE_R+Math.max(0,targetLen-START_LEN)*0.045);
+}
+function enemyRadius(e){
+  return Math.min(MAX_R,BASE_R+Math.max(0,e.len-75)*0.045);
+}
+function randomFruit(x,y,excludeIdx){
   let i=Math.floor(Math.random()*FR.length);
-  if(i===fruit.i)i=(i+1)%FR.length;
-  fruit={x:60+Math.random()*(MAP-120),y:60+Math.random()*(MAP-120),i};
-  fr.textContent=FR[i];
+  if(excludeIdx!==undefined&&i===excludeIdx)i=(i+1)%FR.length;
+  return {x:x!==undefined?wrap(x):60+Math.random()*(MAP-120),y:y!==undefined?wrap(y):60+Math.random()*(MAP-120),i};
+}
+function ensureFruits(){
+  while(fruits.length<14){
+    fruits.push(randomFruit(undefined,undefined,fruits.length?fruits[fruits.length-1].i:0));
+  }
+}
+function dropFruitsFromTrail(tr,maxCount){
+  const step=Math.max(1,Math.floor(tr.length/maxCount));
+  let dropped=0;
+  for(let i=0;i<tr.length&&dropped<maxCount;i+=step){
+    const p=tr[i];
+    fruits.push(randomFruit(p.x+(Math.random()-.5)*18,p.y+(Math.random()-.5)*18));
+    dropped++;
+  }
 }
 function makeEnemy(idx){
   let x,y;
-  do{x=Math.random()*MAP;y=Math.random()*MAP;}while(head&&wDist(head.x,head.y,x,y).d<240);
+  do{x=Math.random()*MAP;y=Math.random()*MAP;}while(head&&wDist(head.x,head.y,x,y).d<260);
   const a=Math.random()*Math.PI*2,tr=[];
   for(let k=0;k<=75;k+=4)tr.push({x:wrap(x-Math.cos(a)*k),y:wrap(y-Math.sin(a)*k)});
   return {x,y,angle:a,trail:tr,len:75,spd:92+Math.random()*24,col:E_COLS[idx%E_COLS.length],wTimer:0,wAngle:a};
@@ -79,19 +97,25 @@ function makeEnemy(idx){
 function burst(x,y,col){
   for(let k=0;k<16;k++){
     const a=(Math.PI*2*k)/16+Math.random()*.3,spd=1.4+Math.random()*2.8;
-    parts.push({x,y,vx:Math.cos(a)*spd,vy:Math.sin(a)*spd,life:1,col:k%2?"#fde047":(col||"#fff")});
+    parts.push({x:wrap(x),y:wrap(y),vx:Math.cos(a)*spd,vy:Math.sin(a)*spd,life:1,col:k%2?"#fde047":(col||"#fff")});
   }
 }
 function endGame(msg){
+  dropFruitsFromTrail(trail,10);
   over=true;reasonEl.textContent=msg;fs.textContent="Placar final: "+score;ov.classList.add("on");
 }
-function hud(){sc.textContent=score;fr.textContent=FR[fruit.i];}
+function hud(){
+  sc.textContent=score;
+  fr.textContent=FR[fruits.length?fruits[0].i:0];
+}
 function init(){
-  head={x:MAP/2,y:MAP/2};angle=0;targetPt=null;inputMode="mouse";targetLen=START_LEN;bonusSpd=0;score=0;parts=[];over=false;
+  head={x:MAP/2,y:MAP/2};angle=0;targetPt=null;inputMode="mouse";
+  targetLen=START_LEN;bonusSpd=0;score=0;parts=[];fruits=[];over=false;
   trail=[];for(let d=0;d<=targetLen;d+=3)trail.push({x:head.x-d,y:head.y});
   enemies=Array.from({length:ENEMY_COUNT},(_,i)=>makeEnemy(i));
+  ensureFruits();hud();
   cam={x:head.x-c.width/2,y:head.y-c.height/2};
-  spawnFruit();hud();ov.classList.remove("on");
+  ov.classList.remove("on");
   lastT=performance.now();if(raf)cancelAnimationFrame(raf);raf=requestAnimationFrame(loop);
 }
 function setPt(cx,cy){
@@ -131,6 +155,7 @@ function trimTrail(tr,maxLen){
 }
 function update(dt){
   if(over)return;
+  const pR=playerRadius();
   const canSprint=targetLen>MIN_LEN,sprinting=shiftHeld&&canSprint;
   if(sprinting){
     targetLen=Math.max(MIN_LEN,targetLen-SHRINK_RATE*dt);
@@ -160,18 +185,26 @@ function update(dt){
   head.y=wrap(head.y+Math.sin(angle)*spd*dt);
   trail.unshift({x:head.x,y:head.y});
   trail=trimTrail(trail,targetLen);
-  cam.x=head.x-c.width/2;cam.y=head.y-c.height/2;
+  cam.x=head.x-c.width/2;
+  cam.y=head.y-c.height/2;
 
-  const skipPts=Math.max(12,Math.round(BODY_R*3.4/(spd*dt||1)));
+  for(let fi=fruits.length-1;fi>=0;fi--){
+    const f=fruits[fi];
+    if(wDist(head.x,head.y,f.x,f.y).d<pR+FRUIT_R*.95){
+      score++;targetLen+=18;bonusSpd=Math.min(120,bonusSpd+4);
+      burst(f.x,f.y);fruits.splice(fi,1);ensureFruits();hud();
+    }
+  }
+
+  const skipPts=Math.max(14,Math.round(pR*4.2/(spd*dt||1)));
   for(let i=skipPts;i<trail.length;i++){
-    if(wDist(head.x,head.y,trail[i].x,trail[i].y).d<BODY_R*1.2)return endGame("A cobrinha colidiu com ela mesma!");
+    if(wDist(head.x,head.y,trail[i].x,trail[i].y).d<pR*1.15){
+      return endGame("A cobrinha colidiu com ela mesma!");
+    }
   }
-  if(wDist(head.x,head.y,fruit.x,fruit.y).d<BODY_R+FRUIT_R*.85){
-    score++;targetLen+=18;bonusSpd=Math.min(120,bonusSpd+4);
-    burst(fruit.x,fruit.y);spawnFruit();hud();
-  }
+
   for(let ei=0;ei<enemies.length;ei++){
-    const e=enemies[ei],wd=wDist(e.x,e.y,head.x,head.y);
+    const e=enemies[ei],eR=enemyRadius(e),wd=wDist(e.x,e.y,head.x,head.y);
     let desired=e.wAngle;
     if(wd.d<280){
       desired=Math.atan2(wd.dy,wd.dx);
@@ -186,24 +219,34 @@ function update(dt){
     e.y=wrap(e.y+Math.sin(e.angle)*e.spd*dt);
     e.trail.unshift({x:e.x,y:e.y});
     e.trail=trimTrail(e.trail,e.len);
+
+    for(let fi=fruits.length-1;fi>=0;fi--){
+      const f=fruits[fi];
+      if(wDist(e.x,e.y,f.x,f.y).d<eR+FRUIT_R*.85){
+        e.len+=14;fruits.splice(fi,1);ensureFruits();
+      }
+    }
     for(let i=0;i<e.trail.length;i++){
-      if(wDist(head.x,head.y,e.trail[i].x,e.trail[i].y).d<BODY_R*1.5)return endGame("Você bateu em uma cobrinha inimiga!");
+      if(wDist(head.x,head.y,e.trail[i].x,e.trail[i].y).d<pR+eR*.85){
+        return endGame("Você bateu em uma cobrinha inimiga!");
+      }
     }
     for(let i=skipPts;i<trail.length;i++){
-      if(wDist(e.x,e.y,trail[i].x,trail[i].y).d<BODY_R*1.5){
-        burst(e.x,e.y,e.col[0]);score+=3;targetLen+=24;hud();
-        enemies[ei]=makeEnemy(ei);break;
+      if(wDist(e.x,e.y,trail[i].x,trail[i].y).d<eR+pR*.85){
+        burst(e.x,e.y,e.col[0]);
+        dropFruitsFromTrail(e.trail,8);
+        score+=3;targetLen+=24;hud();
+        enemies[ei]=makeEnemy(ei);
+        break;
       }
     }
   }
 }
 function toScreen(wx,wy){
-  let sx=wx-cam.x,sy=wy-cam.y;
-  if(sx<-MAP/2)sx+=MAP;if(sx>MAP/2)sx-=MAP;
-  if(sy<-MAP/2)sy+=MAP;if(sy>MAP/2)sy-=MAP;
-  return {x:sx,y:sy};
+  return {x:wx-cam.x,y:wy-cam.y};
 }
 function drawSnake(tr,hx,hy,ang,colFill,colOut,r){
+  if(!tr.length)return;
   ctx.save();ctx.lineCap="round";ctx.lineJoin="round";
   const path=()=>{ctx.beginPath();tr.forEach((p,i)=>{
     const sp=toScreen(p.x,p.y);
@@ -216,9 +259,13 @@ function drawSnake(tr,hx,hy,ang,colFill,colOut,r){
   ctx.strokeStyle=colFill;ctx.lineWidth=r*1.85;path();ctx.stroke();
   const hs=toScreen(hx,hy);
   ctx.fillStyle=colOut;ctx.beginPath();ctx.arc(hs.x,hs.y,r*1.08,0,Math.PI*2);ctx.fill();
-  const fx=Math.cos(ang)*4,fy=Math.sin(ang)*4,sx=-Math.sin(ang)*4,sy=Math.cos(ang)*4;
-  ctx.fillStyle="#fff";ctx.beginPath();ctx.arc(hs.x+fx+sx,hs.y+fy+sy,3.4,0,7);ctx.arc(hs.x+fx-sx,hs.y+fy-sy,3.4,0,7);ctx.fill();
-  ctx.fillStyle="#0f172a";ctx.beginPath();ctx.arc(hs.x+fx+sx+Math.cos(ang),hs.y+fy+sy+Math.sin(ang),1.7,0,7);ctx.arc(hs.x+fx-sx+Math.cos(ang),hs.y+fy-sy+Math.sin(ang),1.7,0,7);ctx.fill();
+  const eyeOff=Math.max(3.2,r*.45),eyeR=Math.max(2.6,r*.36),pupR=Math.max(1.3,r*.18);
+  const fx=Math.cos(ang)*eyeOff,fy=Math.sin(ang)*eyeOff,sx=-Math.sin(ang)*eyeOff,sy=Math.cos(ang)*eyeOff;
+  ctx.fillStyle="#fff";ctx.beginPath();ctx.arc(hs.x+fx+sx,hs.y+fy+sy,eyeR,0,7);ctx.arc(hs.x+fx-sx,hs.y+fy-sy,eyeR,0,7);ctx.fill();
+  ctx.fillStyle="#0f172a";ctx.beginPath();
+  ctx.arc(hs.x+fx+sx+Math.cos(ang)*1.2,hs.y+fy+sy+Math.sin(ang)*1.2,pupR,0,7);
+  ctx.arc(hs.x+fx-sx+Math.cos(ang)*1.2,hs.y+fy-sy+Math.sin(ang)*1.2,pupR,0,7);
+  ctx.fill();
   ctx.restore();
 }
 function draw(now){
@@ -235,13 +282,18 @@ function draw(now){
     if(sp.x<-20||sp.x>c.width+20||sp.y<-20||sp.y>c.height+20)return;
     ctx.fillStyle=fl.col;ctx.beginPath();ctx.arc(sp.x+Math.sin(now*.003+idx)*2,sp.y,fl.r,0,7);ctx.fill();
   });
-  const fsp=toScreen(fruit.x,fruit.y),pulse=1+Math.sin(now*.007)*.09;
+  const pulse=1+Math.sin(now*.007)*.09;
   ctx.save();ctx.shadowColor="rgba(0,0,0,.35)";ctx.shadowBlur=6;
   ctx.font=Math.floor(FRUIT_R*2.15*pulse)+"px sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";
-  ctx.fillText(FR[fruit.i],fsp.x,fsp.y+1);ctx.restore();
-  enemies.forEach(e=>drawSnake(e.trail,e.x,e.y,e.angle,e.col[0],e.col[1],BODY_R*.95));
-  const sprinting=shiftHeld&&targetLen>MIN_LEN;
-  drawSnake(trail,head.x,head.y,angle,sprinting?"#60a5fa":"#3b82f6","#1d4ed8",BODY_R);
+  fruits.forEach(f=>{
+    const fsp=toScreen(f.x,f.y);
+    if(fsp.x<-40||fsp.x>c.width+40||fsp.y<-40||fsp.y>c.height+40)return;
+    ctx.fillText(FR[f.i],fsp.x,fsp.y+1);
+  });
+  ctx.restore();
+  enemies.forEach(e=>drawSnake(e.trail,e.x,e.y,e.angle,e.col[0],e.col[1],enemyRadius(e)));
+  const pR=playerRadius(),sprinting=shiftHeld&&targetLen>MIN_LEN;
+  drawSnake(trail,head.x,head.y,angle,sprinting?"#60a5fa":"#3b82f6","#1d4ed8",pR);
   parts=parts.filter(p=>p.life>0);
   parts.forEach(p=>{
     p.x=wrap(p.x+p.vx);p.y=wrap(p.y+p.vy);p.life-=.035;
@@ -249,11 +301,11 @@ function draw(now){
     ctx.globalAlpha=Math.max(0,p.life);ctx.fillStyle=p.col;ctx.beginPath();ctx.arc(sp.x,sp.y,3.2,0,7);ctx.fill();
   });
   ctx.globalAlpha=1;
-  // Minimapa
   const ms=86,mx=c.width-ms-10,my=c.height-ms-10;
   ctx.fillStyle="rgba(15,23,42,.55)";ctx.fillRect(mx,my,ms,ms);
   ctx.strokeStyle="rgba(255,255,255,.4)";ctx.strokeRect(mx,my,ms,ms);
-  ctx.fillStyle="#fde047";ctx.beginPath();ctx.arc(mx+fruit.x/MAP*ms,my+fruit.y/MAP*ms,3,0,7);ctx.fill();
+  ctx.fillStyle="#fde047";
+  fruits.forEach(f=>{ctx.beginPath();ctx.arc(mx+f.x/MAP*ms,my+f.y/MAP*ms,2,0,7);ctx.fill();});
   enemies.forEach(e=>{ctx.fillStyle=e.col[0];ctx.beginPath();ctx.arc(mx+e.x/MAP*ms,my+e.y/MAP*ms,2.6,0,7);ctx.fill();});
   ctx.fillStyle="#60a5fa";ctx.beginPath();ctx.arc(mx+head.x/MAP*ms,my+head.y/MAP*ms,3.2,0,7);ctx.fill();
 }
