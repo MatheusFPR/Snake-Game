@@ -41,18 +41,18 @@ button{background:#22c55e;color:#052e16;border:0;border-radius:10px;padding:12px
     <button id="rb" type="button">Reiniciar Jogo</button>
   </div>
 </div>
-<div class="hint">Clique na arena para focar • W A S D ou setas/mouse/touch • Shift dá sprint (diminui o tamanho)</div>
+<div class="hint">W A S D, setas ou mouse/touch • Shift dá sprint (diminui o tamanho) • Crescimento 1.5x por fruta</div>
 <script>
 const c=document.getElementById("c"),ctx=c.getContext("2d");
 const sc=document.getElementById("sc"),spState=document.getElementById("spState"),fr=document.getElementById("fr");
 const ov=document.getElementById("ov"),fs=document.getElementById("fs"),rb=document.getElementById("rb"),reasonEl=document.getElementById("reason");
 const MAP=1200,TILE=40,BASE_SPD=125,SPRINT_MULT=1.9,TURN_SPD=8.2,FRUIT_R=16;
-const MIN_LEN=36,START_LEN=85,SHRINK_RATE=26,ENEMY_COUNT=4,BASE_R=8.5,MAX_R=22;
+const MIN_LEN=36,START_LEN=85,SHRINK_RATE=26,ENEMY_COUNT=4,BASE_R=8.5,MAX_R=24,GROWTH_MULT=1.5;
 const FR=["🍎","🍌","🍇","🍓","🍊","🍉","🍍","🍒"];
 const E_COLS=[["#ef4444","#991b1b"],["#a855f7","#6b21a8"],["#f97316","#9a3412"],["#ec4899","#9d174d"]];
-const FLOWERS=Array.from({length:56},(_,i)=>({x:((i*97)%MAP),y:((i*151)%MAP),r:2.5+i%3,col:i%2?"#fef08a":"#fbcfe8"}));
+const FLOWERS=Array.from({length:64},(_,i)=>({x:((i*97)%MAP),y:((i*151)%MAP),r:2.5+i%3,col:i%2?"#fef08a":"#fbcfe8"}));
 let head,angle,targetPt=null,inputMode="mouse",keys={},trail=[],targetLen=START_LEN;
-let fruits=[],parts=[],enemies=[],score=0,bonusSpd=0,shiftHeld=false,cam={x:0,y:0},lastT=0,over=false,raf;
+let fruits=[],parts=[],rings=[],enemies=[],score=0,bonusSpd=0,shiftHeld=false,cam={x:0,y:0},lastT=0,over=false,raf;
 
 function normA(a){while(a>Math.PI)a-=Math.PI*2;while(a<-Math.PI)a+=Math.PI*2;return a;}
 function wrap(v){return (v%MAP+MAP)%MAP;}
@@ -62,8 +62,8 @@ function wDist(ax,ay,bx,by){
   if(dy>MAP/2)dy-=MAP;if(dy<-MAP/2)dy+=MAP;
   return {dx,dy,d:Math.hypot(dx,dy)};
 }
-function playerRadius(){return Math.min(MAX_R,BASE_R+Math.max(0,targetLen-START_LEN)*0.045);}
-function enemyRadius(e){return Math.min(MAX_R,BASE_R+Math.max(0,e.len-75)*0.045);}
+function playerRadius(){return Math.min(MAX_R,BASE_R+Math.max(0,targetLen-START_LEN)*0.06);}
+function enemyRadius(e){return Math.min(MAX_R,BASE_R+Math.max(0,e.len-75)*0.06);}
 function randomFruit(x,y,excludeIdx){
   let i=Math.floor(Math.random()*FR.length);
   if(excludeIdx!==undefined&&i===excludeIdx)i=(i+1)%FR.length;
@@ -95,8 +95,9 @@ function makeEnemy(idx){
   };
 }
 function burst(x,y,col){
-  for(let k=0;k<16;k++){
-    const a=(Math.PI*2*k)/16+Math.random()*.3,spd=1.4+Math.random()*2.8;
+  rings.push({x:wrap(x),y:wrap(y),r:8,maxR:48,life:1,col:col||"#fde047"});
+  for(let k=0;k<20;k++){
+    const a=(Math.PI*2*k)/20+Math.random()*.3,spd=1.5+Math.random()*3.2;
     parts.push({x:wrap(x),y:wrap(y),vx:Math.cos(a)*spd,vy:Math.sin(a)*spd,life:1,col:k%2?"#fde047":(col||"#fff")});
   }
 }
@@ -107,7 +108,7 @@ function endGame(msg){
 function hud(){sc.textContent=score;fr.textContent=FR[fruits.length?fruits[0].i:0];}
 function init(){
   head={x:MAP/2,y:MAP/2};angle=0;targetPt=null;inputMode="mouse";keys={};
-  targetLen=START_LEN;bonusSpd=0;score=0;parts=[];fruits=[];over=false;
+  targetLen=START_LEN;bonusSpd=0;score=0;parts=[];rings=[];fruits=[];over=false;
   trail=[];for(let d=0;d<=targetLen;d+=3)trail.push({x:head.x-d,y:head.y});
   enemies=Array.from({length:ENEMY_COUNT},(_,i)=>makeEnemy(i));
   ensureFruits();hud();
@@ -157,24 +158,19 @@ function trimTrail(tr,maxLen){
   return kept;
 }
 
-// Avalia o perigo de virar em um ângulo candidato (evita bater no próprio corpo, no jogador e em rivais)
 function dangerScore(e,eR,candAngle,pR){
   let danger=0;
-  const lookDists=[26,52,82];
-  for(const dist of lookDists){
+  for(const dist of [26,52,82]){
     const px=wrap(e.x+Math.cos(candAngle)*dist);
     const py=wrap(e.y+Math.sin(candAngle)*dist);
-    // Evita o próprio corpo (pula os primeiros pontos logo atrás da cabeça)
     for(let i=14;i<e.trail.length;i+=2){
       const d=wDist(px,py,e.trail[i].x,e.trail[i].y).d;
       if(d<eR*2.1)danger+=(eR*2.1-d)*3.2;
     }
-    // Evita o corpo do jogador
     for(let i=0;i<trail.length;i+=2){
       const d=wDist(px,py,trail[i].x,trail[i].y).d;
       if(d<pR+eR*1.65)danger+=(pR+eR*1.65-d)*4.5;
     }
-    // Evita outras inimigas
     for(const other of enemies){
       if(other===e)continue;
       const oR=enemyRadius(other);
@@ -190,28 +186,22 @@ function dangerScore(e,eR,candAngle,pR){
 function chooseEnemyAngle(e,eR,pR,dt){
   const wd=wDist(e.x,e.y,head.x,head.y);
   let goalAngle=e.wAngle;
-
-  // Procura fruta próxima quando não está em emboscada imediata
   let nearFruit=null,bestFD=210;
   for(const f of fruits){
     const fd=wDist(e.x,e.y,f.x,f.y).d;
     if(fd<bestFD){bestFD=fd;nearFruit=f;}
   }
-
   if(wd.d<340){
     if(eR>pR*1.25){
-      // Se o jogador está muito mais grosso, evita colisão frontal e flanqueia
       const away=Math.atan2(-wd.dy,-wd.dx);
       goalAngle=normA(away+e.side*0.95);
     }else if(e.tactic==="ambush"){
-      // Mira à frente da trajetória do jogador para cortar o caminho (emboscada)
       const lead=Math.min(155,wd.d*0.52);
       const ax=wrap(head.x+Math.cos(angle)*lead);
       const ay=wrap(head.y+Math.sin(angle)*lead);
       const ad=wDist(e.x,e.y,ax,ay);
       goalAngle=Math.atan2(ad.dy,ad.dx);
     }else{
-      // Flanqueia lateralmente para fechar o cerco
       const baseA=Math.atan2(wd.dy,wd.dx);
       goalAngle=normA(baseA+e.side*(wd.d>120?0.42:0.15));
     }
@@ -223,8 +213,6 @@ function chooseEnemyAngle(e,eR,pR,dt){
     if(e.wTimer<=0){e.wTimer=1.2+Math.random()*2;e.wAngle=e.angle+(Math.random()-.5)*2.0;}
     goalAngle=e.wAngle;
   }
-
-  // Testa ângulos candidatos ao redor do objetivo e escolhe o de menor perigo
   const offsets=[0,-0.32,0.32,-0.68,0.68,-1.1,1.1];
   let bestAng=normA(goalAngle),bestScore=Infinity;
   for(const off of offsets){
@@ -243,9 +231,9 @@ function update(dt){
   if(sprinting){
     targetLen=Math.max(MIN_LEN,targetLen-SHRINK_RATE*dt);
     spState.textContent="ATIVO";spState.style.color="#16a34a";
-    if(Math.random()<.4&&trail.length>1){
+    if(Math.random()<.55&&trail.length>1){
       const tail=trail[trail.length-1];
-      parts.push({x:tail.x,y:tail.y,vx:(Math.random()-.5)*.8,vy:(Math.random()-.5)*.8,life:.7,col:"#93c5fd"});
+      parts.push({x:tail.x,y:tail.y,vx:(Math.random()-.5)*1.2,vy:(Math.random()-.5)*1.2,life:.8,col:"#bae6fd"});
     }
   }else{
     spState.textContent=canSprint?"PRONTO":"CURTA";
@@ -278,7 +266,9 @@ function update(dt){
   for(let fi=fruits.length-1;fi>=0;fi--){
     const f=fruits[fi];
     if(wDist(head.x,head.y,f.x,f.y).d<pR+FRUIT_R*.95){
-      score++;targetLen+=18;bonusSpd=Math.min(120,bonusSpd+4);
+      score++;
+      targetLen+=18*GROWTH_MULT;
+      bonusSpd=Math.min(120,bonusSpd+4);
       burst(f.x,f.y);fruits.splice(fi,1);ensureFruits();hud();
     }
   }
@@ -303,7 +293,7 @@ function update(dt){
     for(let fi=fruits.length-1;fi>=0;fi--){
       const f=fruits[fi];
       if(wDist(e.x,e.y,f.x,f.y).d<eR+FRUIT_R*.85){
-        e.len+=14;fruits.splice(fi,1);ensureFruits();
+        e.len+=14*GROWTH_MULT;fruits.splice(fi,1);ensureFruits();
       }
     }
     for(let i=0;i<e.trail.length;i++){
@@ -315,7 +305,7 @@ function update(dt){
       if(wDist(e.x,e.y,trail[i].x,trail[i].y).d<eR+pR*.85){
         burst(e.x,e.y,e.col[0]);
         dropFruitsFromTrail(e.trail,8);
-        score+=3;targetLen+=24;hud();
+        score+=3;targetLen+=24*GROWTH_MULT;hud();
         enemies[ei]=makeEnemy(ei);
         break;
       }
@@ -355,10 +345,16 @@ function draw(now){
       ctx.fillRect(x-cam.x,y-cam.y,TILE+1,TILE+1);
     }
   }
+  const breeze=((now*.08)%(c.width+220))-110;
+  const bGrad=ctx.createLinearGradient(breeze-110,0,breeze+110,0);
+  bGrad.addColorStop(0,"rgba(255,255,255,0)");
+  bGrad.addColorStop(.5,"rgba(255,255,255,.10)");
+  bGrad.addColorStop(1,"rgba(255,255,255,0)");
+  ctx.fillStyle=bGrad;ctx.fillRect(0,0,c.width,c.height);
   FLOWERS.forEach((fl,idx)=>{
     const sp=toScreen(fl.x,fl.y);
     if(sp.x<-20||sp.x>c.width+20||sp.y<-20||sp.y>c.height+20)return;
-    ctx.fillStyle=fl.col;ctx.beginPath();ctx.arc(sp.x+Math.sin(now*.003+idx)*2,sp.y,fl.r,0,7);ctx.fill();
+    ctx.fillStyle=fl.col;ctx.beginPath();ctx.arc(sp.x+Math.sin(now*.003+idx)*2.4,sp.y,fl.r,0,7);ctx.fill();
   });
   const pulse=1+Math.sin(now*.007)*.09;
   ctx.save();ctx.shadowColor="rgba(0,0,0,.35)";ctx.shadowBlur=6;
@@ -372,6 +368,13 @@ function draw(now){
   enemies.forEach(e=>drawSnake(e.trail,e.x,e.y,e.angle,e.col[0],e.col[1],enemyRadius(e)));
   const pR=playerRadius(),sprinting=shiftHeld&&targetLen>MIN_LEN;
   drawSnake(trail,head.x,head.y,angle,sprinting?"#60a5fa":"#3b82f6","#1d4ed8",pR);
+  rings=rings.filter(rg=>rg.life>0);
+  rings.forEach(rg=>{
+    rg.r+=(rg.maxR-rg.r)*.18;rg.life-=.045;
+    const sp=toScreen(rg.x,rg.y);
+    ctx.save();ctx.globalAlpha=Math.max(0,rg.life*.7);ctx.strokeStyle=rg.col;ctx.lineWidth=3;
+    ctx.beginPath();ctx.arc(sp.x,sp.y,rg.r,0,Math.PI*2);ctx.stroke();ctx.restore();
+  });
   parts=parts.filter(p=>p.life>0);
   parts.forEach(p=>{
     p.x=wrap(p.x+p.vx);p.y=wrap(p.y+p.vy);p.life-=.035;
