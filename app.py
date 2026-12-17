@@ -1,8 +1,8 @@
 import streamlit as st
 import streamlit.components.v1 as components
 
-st.set_page_config(page_title="Jogo da Cobrinha 3D", page_icon="🐍", layout="centered")
-st.markdown("<h2 style='text-align:center;margin:0'>🐍 Jogo da Cobrinha 3D</h2>", unsafe_allow_html=True)
+st.set_page_config(page_title="Jogo da Cobrinha", page_icon="🐍", layout="centered")
+st.markdown("<h2 style='text-align:center;margin:0'>🐍 Jogo da Cobrinha</h2>", unsafe_allow_html=True)
 
 GAME_HTML = """<!DOCTYPE html>
 <html lang="pt-BR">
@@ -12,20 +12,19 @@ GAME_HTML = """<!DOCTYPE html>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;padding:8px;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;user-select:none}
-.hud{width:100%;max-width:540px;display:flex;justify-content:space-between;align-items:center;gap:8px;background:#f3f4f6;border:1px solid #e5e7eb;border-radius:10px;padding:8px 14px;margin-bottom:8px;font-weight:700;font-size:.9rem}
+.hud{width:100%;max-width:520px;display:flex;justify-content:space-between;align-items:center;gap:8px;background:#f3f4f6;border:1px solid #e5e7eb;border-radius:10px;padding:8px 14px;margin-bottom:8px;font-weight:700;font-size:.9rem}
 .hud span{color:#16a34a;margin-left:4px}
 .sprint-tag{font-size:.8rem;color:#374151}
 .sprint-tag b{color:#2563eb}
-.wrap{position:relative;width:100%;max-width:540px;aspect-ratio:1/1;border-radius:14px;overflow:hidden;border:4px solid #3f6212;background:#52821c;touch-action:none}
-#scene3d,#c2d{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:crosshair}
-.ov{position:absolute;inset:0;background:rgba(15,23,42,.82);display:none;flex-direction:column;align-items:center;justify-content:center;color:#fff;text-align:center;padding:20px;z-index:5}
+.wrap{position:relative;width:100%;max-width:520px;aspect-ratio:1/1;border-radius:14px;overflow:hidden;border:4px solid #3f6212;touch-action:none}
+canvas{width:100%;height:100%;display:block;cursor:crosshair}
+.ov{position:absolute;inset:0;background:rgba(15,23,42,.82);display:none;flex-direction:column;align-items:center;justify-content:center;color:#fff;text-align:center;padding:20px}
 .ov.on{display:flex}
 .ov h2{margin:0 0 8px;color:#facc15;font-size:2rem}
 .ov .fs{font-size:1.3rem;color:#4ade80;font-weight:700;margin:10px 0 18px}
 button{background:#22c55e;color:#052e16;border:0;border-radius:10px;padding:12px 24px;font-size:1rem;font-weight:700;cursor:pointer}
 .hint{margin-top:6px;font-size:.78rem;color:#6b7280;text-align:center}
 </style>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"><\/script>
 </head>
 <body>
 <div class="hud">
@@ -34,8 +33,7 @@ button{background:#22c55e;color:#052e16;border:0;border-radius:10px;padding:12px
   <div>Fruta:<span id="fr">🍎</span></div>
 </div>
 <div class="wrap">
-  <div id="scene3d"></div>
-  <canvas id="c2d" width="540" height="540"></canvas>
+  <canvas id="c" width="520" height="520"></canvas>
   <div class="ov" id="ov">
     <h2>Fim de Jogo — Modo Pac-Man!</h2>
     <div id="reason">Você colidiu!</div>
@@ -45,49 +43,16 @@ button{background:#22c55e;color:#052e16;border:0;border-radius:10px;padding:12px
 </div>
 <div class="hint">W A S D, setas ou mouse/touch • Shift dá sprint e diminui o tamanho • Ao morrer, vira Pac-Man</div>
 <script>
-const c3Wrap=document.getElementById("scene3d"),c2d=document.getElementById("c2d"),ctx2=c2d.getContext("2d");
-const scEl=document.getElementById("sc"),spEl=document.getElementById("spState"),frEl=document.getElementById("fr");
-const ovEl=document.getElementById("ov"),fsEl=document.getElementById("fs"),rbEl=document.getElementById("rb"),reasonEl=document.getElementById("reason");
-
-const MAP=1200,BASE_SPD=125,SPRINT_MULT=1.9,TURN_SPD=7.5,FRUIT_R=18;
-const MIN_LEN=36,START_LEN=85,SHRINK_RATE=26,ENEMY_COUNT=4,BASE_R=9,MAX_R=22;
-const FR=[
-  {emoji:"🍎",hex:0xef4444,css:"#ef4444"},{emoji:"🍌",hex:0xfacc15,css:"#facc15"},
-  {emoji:"🍇",hex:0xa855f7,css:"#a855f7"},{emoji:"🍓",hex:0xf43f5e,css:"#f43f5e"},
-  {emoji:"🍊",hex:0xf97316,css:"#f97316"},{emoji:"🍉",hex:0x22c55e,css:"#22c55e"},
-  {emoji:"🍍",hex:0xeab308,css:"#eab308"},{emoji:"🍒",hex:0xdc2626,css:"#dc2626"}
-];
-const E_COLS=[
-  {hex:0xef4444,fill:"#ef4444",out:"#991b1b"},{hex:0xa855f7,fill:"#a855f7",out:"#6b21a8"},
-  {hex:0xf97316,fill:"#f97316",out:"#9a3412"},{hex:0xec4899,fill:"#ec4899",out:"#9d174d"}
-];
-
-let useThree=false,scene,camera,renderer,playerGroup,pacmanGroup,pacJawTop,pacJawBot,enemyGroups,fruitGroup;
-try{
-  if(window.THREE){
-    scene=new THREE.Scene();scene.background=new THREE.Color(0x52821c);
-    camera=new THREE.PerspectiveCamera(48,1,1,2400);
-    renderer=new THREE.WebGLRenderer({antialias:true});
-    renderer.setSize(540,540);
-    c3Wrap.appendChild(renderer.domElement);
-    scene.add(new THREE.AmbientLight(0xffffff,0.75));
-    const dl=new THREE.DirectionalLight(0xfffbeb,0.9);dl.position.set(240,420,260);scene.add(dl);
-    const gnd=new THREE.Mesh(new THREE.PlaneGeometry(MAP*2.2,MAP*2.2),new THREE.MeshLambertMaterial({color:0x7ab42b}));
-    gnd.rotation.x=-Math.PI/2;gnd.position.set(MAP/2,-1,MAP/2);scene.add(gnd);
-    const grid=new THREE.GridHelper(MAP,30,0x5a8f1d,0x86c232);grid.position.set(MAP/2,0.1,MAP/2);scene.add(grid);
-    playerGroup=new THREE.Group();pacmanGroup=new THREE.Group();pacmanGroup.visible=false;
-    pacJawTop=new THREE.Mesh(new THREE.SphereGeometry(16,20,14,0,Math.PI*2,0,Math.PI*0.42),new THREE.MeshStandardMaterial({color:0xfacc15,side:THREE.DoubleSide}));
-    pacJawBot=new THREE.Mesh(new THREE.SphereGeometry(16,20,14,0,Math.PI*2,Math.PI*0.58,Math.PI*0.42),new THREE.MeshStandardMaterial({color:0xfacc15,side:THREE.DoubleSide}));
-    pacmanGroup.add(pacJawTop,pacJawBot);scene.add(playerGroup,pacmanGroup);
-    enemyGroups=Array.from({length:ENEMY_COUNT},()=>{const g=new THREE.Group();scene.add(g);return g;});
-    fruitGroup=new THREE.Group();scene.add(fruitGroup);
-    c2d.style.display="none";useThree=true;
-  }
-}catch(e){useThree=false;}
-if(!useThree){c3Wrap.style.display="none";c2d.style.display="block";}
-
+const c=document.getElementById("c"),ctx=c.getContext("2d");
+const sc=document.getElementById("sc"),spState=document.getElementById("spState"),fr=document.getElementById("fr");
+const ov=document.getElementById("ov"),fs=document.getElementById("fs"),rb=document.getElementById("rb"),reasonEl=document.getElementById("reason");
+const MAP=1200,TILE=40,BASE_SPD=125,SPRINT_MULT=1.9,TURN_SPD=7.5,FRUIT_R=17;
+const MIN_LEN=36,START_LEN=85,SHRINK_RATE=26,ENEMY_COUNT=4,BASE_R=8.5,MAX_R=22;
+const FR=["🍎","🍌","🍇","🍓","🍊","🍉","🍍","🍒"];
+const E_COLS=[["#ef4444","#991b1b"],["#a855f7","#6b21a8"],["#f97316","#9a3412"],["#ec4899","#9d174d"]];
+const FLOWERS=Array.from({length:56},(_,i)=>({x:((i*97)%MAP),y:((i*151)%MAP),r:2.5+i%3,col:i%2?"#fef08a":"#fbcfe8"}));
 let head,angle,targetPt=null,inputMode="mouse",keys={},trail=[],targetLen=START_LEN;
-let fruits=[],enemies=[],score=0,bonusSpd=0,shiftHeld=false,over=false,pacTime=0,lastT=0,raf;
+let fruits=[],parts=[],enemies=[],score=0,bonusSpd=0,shiftHeld=false,cam={x:0,y:0},lastT=0,over=false,pacTime=0,raf;
 
 function normA(a){while(a>Math.PI)a-=Math.PI*2;while(a<-Math.PI)a+=Math.PI*2;return a;}
 function wrap(v){return (v%MAP+MAP)%MAP;}
@@ -121,40 +86,44 @@ function dropFruitsFromTrail(tr,maxCount){
 }
 function makeEnemy(idx){
   let x,y;
-  do{x=Math.random()*MAP;y=Math.random()*MAP;}while(head&&wDist(head.x,head.y,x,y).d<280);
+  do{x=Math.random()*MAP;y=Math.random()*MAP;}while(head&&wDist(head.x,head.y,x,y).d<260);
   const a=Math.random()*Math.PI*2,tr=[];
   for(let k=0;k<=75;k+=4)tr.push({x:wrap(x-Math.cos(a)*k),y:wrap(y-Math.sin(a)*k)});
   return {x,y,angle:a,trail:tr,len:75,spd:92+Math.random()*24,col:E_COLS[idx%E_COLS.length],wTimer:0,wAngle:a};
 }
-function hud(){scEl.textContent=score;frEl.textContent=FR[fruits.length?fruits[0].i:0].emoji;}
+function burst(x,y,col){
+  for(let k=0;k<16;k++){
+    const a=(Math.PI*2*k)/16+Math.random()*.3,spd=1.4+Math.random()*2.8;
+    parts.push({x:wrap(x),y:wrap(y),vx:Math.cos(a)*spd,vy:Math.sin(a)*spd,life:1,col:k%2?"#fde047":(col||"#fff")});
+  }
+}
 function endGame(msg){
   if(over)return;
   dropFruitsFromTrail(trail,12);
   over=true;pacTime=0;
-  if(useThree){playerGroup.visible=false;pacmanGroup.visible=true;pacmanGroup.position.set(head.x,14,head.y);}
-  reasonEl.textContent=msg;fsEl.textContent="Placar final: "+score;ovEl.classList.add("on");
+  reasonEl.textContent=msg;fs.textContent="Placar final: "+score;ov.classList.add("on");
 }
+function hud(){sc.textContent=score;fr.textContent=FR[fruits.length?fruits[0].i:0];}
 function init(){
   head={x:MAP/2,y:MAP/2};angle=0;targetPt=null;inputMode="mouse";
-  targetLen=START_LEN;bonusSpd=0;score=0;fruits=[];over=false;
-  if(useThree){pacmanGroup.visible=false;playerGroup.visible=true;}
+  targetLen=START_LEN;bonusSpd=0;score=0;parts=[];fruits=[];over=false;
   trail=[];for(let d=0;d<=targetLen;d+=3)trail.push({x:head.x-d,y:head.y});
   enemies=Array.from({length:ENEMY_COUNT},(_,i)=>makeEnemy(i));
-  ensureFruits();hud();ovEl.classList.remove("on");
+  ensureFruits();hud();
+  cam={x:head.x-c.width/2,y:head.y-c.height/2};
+  ov.classList.remove("on");
   lastT=performance.now();if(raf)cancelAnimationFrame(raf);raf=requestAnimationFrame(loop);
 }
-
-const activeEl=useThree?renderer.domElement:c2d;
 function setPt(cx,cy){
   if(over)return;
-  const r=activeEl.getBoundingClientRect();
-  targetPt={x:(cx-r.left)*(540/r.width),y:(cy-r.top)*(540/r.height)};
+  const r=c.getBoundingClientRect();
+  targetPt={x:(cx-r.left)*(c.width/r.width),y:(cy-r.top)*(c.height/r.height)};
   inputMode="mouse";
 }
-activeEl.addEventListener("mousemove",e=>setPt(e.clientX,e.clientY));
-activeEl.addEventListener("mousedown",e=>setPt(e.clientX,e.clientY));
-activeEl.addEventListener("touchstart",e=>{e.preventDefault();setPt(e.touches[0].clientX,e.touches[0].clientY)},{passive:false});
-activeEl.addEventListener("touchmove",e=>{e.preventDefault();setPt(e.touches[0].clientX,e.touches[0].clientY)},{passive:false});
+c.addEventListener("mousemove",e=>setPt(e.clientX,e.clientY));
+c.addEventListener("mousedown",e=>setPt(e.clientX,e.clientY));
+c.addEventListener("touchstart",e=>{e.preventDefault();setPt(e.touches[0].clientX,e.touches[0].clientY)},{passive:false});
+c.addEventListener("touchmove",e=>{e.preventDefault();setPt(e.touches[0].clientX,e.touches[0].clientY)},{passive:false});
 window.addEventListener("keydown",e=>{
   const k=e.key.toLowerCase();
   if(k==="shift")shiftHeld=true;
@@ -167,7 +136,7 @@ window.addEventListener("keyup",e=>{
   if(k==="shift")shiftHeld=false;
   keys[k]=false;
 });
-rbEl.onclick=init;
+rb.onclick=init;
 
 function trimTrail(tr,maxLen){
   let acc=0,kept=[tr[0]];
@@ -181,21 +150,18 @@ function trimTrail(tr,maxLen){
   return kept;
 }
 function update(dt){
-  if(over){
-    pacTime+=dt*9;
-    if(useThree){
-      const chomp=Math.abs(Math.sin(pacTime))*0.36;
-      pacJawTop.rotation.z=chomp;pacJawBot.rotation.z=-chomp;pacmanGroup.rotation.y=-angle;
-    }
-    return;
-  }
+  if(over){pacTime+=dt*10;return;}
   const pR=playerRadius(),canSprint=targetLen>MIN_LEN,sprinting=shiftHeld&&canSprint;
   if(sprinting){
     targetLen=Math.max(MIN_LEN,targetLen-SHRINK_RATE*dt);
-    spEl.textContent="ATIVO";spEl.style.color="#16a34a";
+    spState.textContent="ATIVO";spState.style.color="#16a34a";
+    if(Math.random()<.4&&trail.length>1){
+      const tail=trail[trail.length-1];
+      parts.push({x:tail.x,y:tail.y,vx:(Math.random()-.5)*.8,vy:(Math.random()-.5)*.8,life:.7,col:"#93c5fd"});
+    }
   }else{
-    spEl.textContent=canSprint?"PRONTO":"CURTA";
-    spEl.style.color=canSprint?"#2563eb":"#ef4444";
+    spState.textContent=canSprint?"PRONTO":"CURTA";
+    spState.style.color=canSprint?"#2563eb":"#ef4444";
   }
   if(inputMode==="keys"){
     let kx=(keys["d"]||keys["arrowright"]?1:0)-(keys["a"]||keys["arrowleft"]?1:0);
@@ -205,23 +171,23 @@ function update(dt){
       angle=normA(angle+Math.sign(diff)*Math.min(Math.abs(diff),TURN_SPD*1.2*dt));
     }
   }else if(targetPt){
-    const dx=targetPt.x-270,dy=targetPt.y-270;
-    if(Math.hypot(dx,dy)>8){
-      const diff=normA(Math.atan2(dy,dx)-angle);
-      angle=normA(angle+Math.sign(diff)*Math.min(Math.abs(diff),TURN_SPD*dt));
-    }
+    const wx=cam.x+targetPt.x,wy=cam.y+targetPt.y;
+    const diff=normA(Math.atan2(wy-head.y,wx-head.x)-angle);
+    angle=normA(angle+Math.sign(diff)*Math.min(Math.abs(diff),TURN_SPD*dt));
   }
   const spd=(BASE_SPD+bonusSpd)*(sprinting?SPRINT_MULT:1);
   head.x=wrap(head.x+Math.cos(angle)*spd*dt);
   head.y=wrap(head.y+Math.sin(angle)*spd*dt);
   trail.unshift({x:head.x,y:head.y});
   trail=trimTrail(trail,targetLen);
+  cam.x=head.x-c.width/2;
+  cam.y=head.y-c.height/2;
 
   for(let fi=fruits.length-1;fi>=0;fi--){
     const f=fruits[fi];
-    if(wDist(head.x,head.y,f.x,f.y).d<pR+FRUIT_R){
+    if(wDist(head.x,head.y,f.x,f.y).d<pR+FRUIT_R*.95){
       score++;targetLen+=18;bonusSpd=Math.min(120,bonusSpd+4);
-      fruits.splice(fi,1);ensureFruits();hud();
+      burst(f.x,f.y);fruits.splice(fi,1);ensureFruits();hud();
     }
   }
   const skipPts=Math.max(14,Math.round(pR*4.2/(spd*dt||1)));
@@ -233,7 +199,7 @@ function update(dt){
   for(let ei=0;ei<enemies.length;ei++){
     const e=enemies[ei],eR=enemyRadius(e),wd=wDist(e.x,e.y,head.x,head.y);
     let desired=e.wAngle;
-    if(wd.d<300){desired=Math.atan2(wd.dy,wd.dx);}
+    if(wd.d<280){desired=Math.atan2(wd.dy,wd.dx);}
     else{e.wTimer-=dt;if(e.wTimer<=0){e.wTimer=1.2+Math.random()*2;e.wAngle=e.angle+(Math.random()-.5)*2.2;}desired=e.wAngle;}
     const diff=normA(desired-e.angle);
     e.angle=normA(e.angle+Math.sign(diff)*Math.min(Math.abs(diff),4.5*dt));
@@ -244,7 +210,7 @@ function update(dt){
 
     for(let fi=fruits.length-1;fi>=0;fi--){
       const f=fruits[fi];
-      if(wDist(e.x,e.y,f.x,f.y).d<eR+FRUIT_R*.9){e.len+=14;fruits.splice(fi,1);ensureFruits();}
+      if(wDist(e.x,e.y,f.x,f.y).d<eR+FRUIT_R*.85){e.len+=14;fruits.splice(fi,1);ensureFruits();}
     }
     for(let i=0;i<e.trail.length;i++){
       if(wDist(head.x,head.y,e.trail[i].x,e.trail[i].y).d<pR+eR*.85){
@@ -253,85 +219,100 @@ function update(dt){
     }
     for(let i=skipPts;i<trail.length;i++){
       if(wDist(e.x,e.y,trail[i].x,trail[i].y).d<eR+pR*.85){
-        dropFruitsFromTrail(e.trail,8);score+=3;targetLen+=24;hud();
-        enemies[ei]=makeEnemy(ei);break;
+        burst(e.x,e.y,e.col[0]);dropFruitsFromTrail(e.trail,8);
+        score+=3;targetLen+=24;hud();enemies[ei]=makeEnemy(ei);break;
       }
     }
   }
 }
-
-function clearGroup(g){
-  while(g.children.length>0){const m=g.children[0];g.remove(m);if(m.geometry)m.geometry.dispose();if(m.material)m.material.dispose();}
+function toScreen(wx,wy){return {x:wx-cam.x,y:wy-cam.y};}
+function drawSnake(tr,hx,hy,ang,colFill,colOut,r){
+  if(!tr.length)return;
+  ctx.save();ctx.lineCap="round";ctx.lineJoin="round";
+  const path=()=>{ctx.beginPath();tr.forEach((p,i)=>{
+    const sp=toScreen(p.x,p.y);
+    if(!i)return ctx.moveTo(sp.x,sp.y);
+    const pv=tr[i-1];
+    if(Math.abs(p.x-pv.x)>MAP*.4||Math.abs(p.y-pv.y)>MAP*.4)ctx.moveTo(sp.x,sp.y);
+    else ctx.lineTo(sp.x,sp.y);
+  });};
+  ctx.strokeStyle=colOut;ctx.lineWidth=r*2.2;path();ctx.stroke();
+  ctx.strokeStyle=colFill;ctx.lineWidth=r*1.85;path();ctx.stroke();
+  const hs=toScreen(hx,hy);
+  ctx.fillStyle=colOut;ctx.beginPath();ctx.arc(hs.x,hs.y,r*1.08,0,Math.PI*2);ctx.fill();
+  const eyeOff=Math.max(3.2,r*.45),eyeR=Math.max(2.6,r*.36),pupR=Math.max(1.3,r*.18);
+  const fx=Math.cos(ang)*eyeOff,fy=Math.sin(ang)*eyeOff,sx=-Math.sin(ang)*eyeOff,sy=Math.cos(ang)*eyeOff;
+  ctx.fillStyle="#fff";ctx.beginPath();ctx.arc(hs.x+fx+sx,hs.y+fy+sy,eyeR,0,7);ctx.arc(hs.x+fx-sx,hs.y+fy-sy,eyeR,0,7);ctx.fill();
+  ctx.fillStyle="#0f172a";ctx.beginPath();
+  ctx.arc(hs.x+fx+sx+Math.cos(ang)*1.2,hs.y+fy+sy+Math.sin(ang)*1.2,pupR,0,7);
+  ctx.arc(hs.x+fx-sx+Math.cos(ang)*1.2,hs.y+fy-sy+Math.sin(ang)*1.2,pupR,0,7);
+  ctx.fill();ctx.restore();
 }
-function rebuildSnake3D(g,tr,hx,hy,r,colorHex){
-  clearGroup(g);
-  const mat=new THREE.MeshStandardMaterial({color:colorHex,roughness:0.4});
-  const step=Math.max(1,Math.floor(tr.length/26));
-  for(let i=0;i<tr.length;i+=step){
-    const p=tr[i],sc=1-(i/(tr.length+1))*0.35;
-    const seg=new THREE.Mesh(new THREE.SphereGeometry(r*sc,10,8),mat);
-    seg.position.set(p.x,r*sc,p.y);g.add(seg);
-  }
-  const hMesh=new THREE.Mesh(new THREE.SphereGeometry(r*1.12,14,10),mat);
-  hMesh.position.set(hx,r*1.12,hy);g.add(hMesh);
+function drawPacMan(){
+  const hs=toScreen(head.x,head.y),r=Math.max(14,playerRadius()*1.25),mouth=Math.abs(Math.sin(pacTime))*0.45;
+  ctx.save();ctx.fillStyle="#facc15";ctx.strokeStyle="#854d0e";ctx.lineWidth=2.5;
+  ctx.beginPath();ctx.moveTo(hs.x,hs.y);
+  ctx.arc(hs.x,hs.y,r,angle+mouth,angle+Math.PI*2-mouth);
+  ctx.closePath();ctx.fill();ctx.stroke();
+  ctx.fillStyle="#0f172a";ctx.beginPath();
+  ctx.arc(hs.x-Math.sin(angle)*r*.35,hs.y+Math.cos(angle)*r*.35,2.5,0,7);ctx.fill();
+  ctx.restore();
 }
-function drawFallback2D(now){
-  const camX=head.x-270,camY=head.y-270,TILE=44;
-  const sx0=Math.floor(camX/TILE)*TILE,sy0=Math.floor(camY/TILE)*TILE;
-  for(let y=sy0;y<camY+540+TILE;y+=TILE)for(let x=sx0;x<camX+540+TILE;x+=TILE){
-    ctx2.fillStyle=((Math.floor(x/TILE)+Math.floor(y/TILE))&1)?"#7ab42b":"#86c232";
-    ctx2.fillRect(x-camX,y-camY,TILE+1,TILE+1);
+function draw(now){
+  const startX=Math.floor(cam.x/TILE)*TILE,startY=Math.floor(cam.y/TILE)*TILE;
+  for(let y=startY;y<cam.y+c.height+TILE;y+=TILE){
+    for(let x=startX;x<cam.x+c.width+TILE;x+=TILE){
+      const gx=Math.floor(x/TILE),gy=Math.floor(y/TILE);
+      ctx.fillStyle=((gx+gy)&1)?"#7ab42b":"#86c232";
+      ctx.fillRect(x-cam.x,y-cam.y,TILE+1,TILE+1);
+    }
   }
-  const pulse=1+Math.sin(now*.007)*.1;
-  ctx2.font=Math.floor(FRUIT_R*2.1*pulse)+"px sans-serif";ctx2.textAlign="center";ctx2.textBaseline="middle";
-  fruits.forEach(f=>ctx2.fillText(FR[f.i].emoji,f.x-camX,f.y-camY));
-  const drawS=(tr,hx,hy,ang,fill,out,r)=>{
-    ctx2.save();ctx2.lineCap="round";ctx2.lineJoin="round";
-    const path=()=>{ctx2.beginPath();tr.forEach((p,i)=>{
-      const px=p.x-camX,py=p.y-camY;
-      if(!i)ctx2.moveTo(px,py);else if(Math.hypot(p.x-tr[i-1].x,p.y-tr[i-1].y)>MAP*.4)ctx2.moveTo(px,py);else ctx2.lineTo(px,py);
-    });};
-    ctx2.strokeStyle=out;ctx2.lineWidth=r*2.2;path();ctx2.stroke();
-    ctx2.strokeStyle=fill;ctx2.lineWidth=r*1.85;path();ctx2.stroke();
-    ctx2.fillStyle=fill;ctx2.beginPath();ctx2.arc(hx-camX,hy-camY,r*1.1,0,7);ctx2.fill();ctx2.restore();
-  };
-  enemies.forEach(e=>drawS(e.trail,e.x,e.y,e.angle,e.col.fill,e.col.out,enemyRadius(e)));
+  const windX=((now*.06)%(c.width+160))-80;
+  const grad=ctx.createLinearGradient(windX-80,0,windX+80,0);
+  grad.addColorStop(0,"rgba(255,255,255,0)");grad.addColorStop(.5,"rgba(255,255,255,.11)");grad.addColorStop(1,"rgba(255,255,255,0)");
+  ctx.fillStyle=grad;ctx.fillRect(0,0,c.width,c.height);
+  FLOWERS.forEach((fl,idx)=>{
+    const sp=toScreen(fl.x,fl.y);
+    if(sp.x<-20||sp.x>c.width+20||sp.y<-20||sp.y>c.height+20)return;
+    ctx.fillStyle=fl.col;ctx.beginPath();ctx.arc(sp.x+Math.sin(now*.003+idx)*2,sp.y,fl.r,0,7);ctx.fill();
+  });
+  const pulse=1+Math.sin(now*.007)*.09;
+  ctx.save();ctx.shadowColor="rgba(0,0,0,.35)";ctx.shadowBlur=6;
+  ctx.font=Math.floor(FRUIT_R*2.15*pulse)+"px sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";
+  fruits.forEach(f=>{
+    const fsp=toScreen(f.x,f.y);
+    if(fsp.x<-40||fsp.x>c.width+40||fsp.y<-40||fsp.y>c.height+40)return;
+    ctx.fillText(FR[f.i],fsp.x,fsp.y+1);
+  });
+  ctx.restore();
+  enemies.forEach(e=>drawSnake(e.trail,e.x,e.y,e.angle,e.col[0],e.col[1],enemyRadius(e)));
   if(!over){
     const sprinting=shiftHeld&&targetLen>MIN_LEN;
-    drawS(trail,head.x,head.y,angle,sprinting?"#60a5fa":"#3b82f6","#1d4ed8",playerRadius());
+    drawSnake(trail,head.x,head.y,angle,sprinting?"#60a5fa":"#3b82f6","#1d4ed8",playerRadius());
   }else{
-    const mouth=Math.abs(Math.sin(pacTime))*0.45;
-    ctx2.fillStyle="#facc15";ctx2.beginPath();
-    ctx2.moveTo(head.x-camX,head.y-camY);
-    ctx2.arc(head.x-camX,head.y-camY,18,angle+mouth,angle+Math.PI*2-mouth);
-    ctx2.closePath();ctx2.fill();
+    drawPacMan();
   }
+  parts=parts.filter(p=>p.life>0);
+  parts.forEach(p=>{
+    p.x=wrap(p.x+p.vx);p.y=wrap(p.y+p.vy);p.life-=.035;
+    const sp=toScreen(p.x,p.y);
+    ctx.globalAlpha=Math.max(0,p.life);ctx.fillStyle=p.col;ctx.beginPath();ctx.arc(sp.x,sp.y,3.2,0,7);ctx.fill();
+  });
+  ctx.globalAlpha=1;
+  const ms=86,mx=c.width-ms-10,my=c.height-ms-10;
+  ctx.fillStyle="rgba(15,23,42,.55)";ctx.fillRect(mx,my,ms,ms);
+  ctx.strokeStyle="rgba(255,255,255,.4)";ctx.strokeRect(mx,my,ms,ms);
+  ctx.fillStyle="#fde047";fruits.forEach(f=>{ctx.beginPath();ctx.arc(mx+f.x/MAP*ms,my+f.y/MAP*ms,2,0,7);ctx.fill();});
+  enemies.forEach(e=>{ctx.fillStyle=e.col[0];ctx.beginPath();ctx.arc(mx+e.x/MAP*ms,my+e.y/MAP*ms,2.6,0,7);ctx.fill();});
+  ctx.fillStyle="#60a5fa";ctx.beginPath();ctx.arc(mx+head.x/MAP*ms,my+head.y/MAP*ms,3.2,0,7);ctx.fill();
 }
 function loop(now){
-  const dt=Math.min(.05,(now-lastT)/1000||0);lastT=now;
-  update(dt);
-  if(useThree){
-    clearGroup(fruitGroup);
-    const pulse=1+Math.sin(now*.007)*.12;
-    fruits.forEach(f=>{
-      const m=new THREE.Mesh(new THREE.SphereGeometry(FRUIT_R*pulse,12,10),new THREE.MeshStandardMaterial({color:FR[f.i].hex}));
-      m.position.set(f.x,FRUIT_R*pulse,f.y);fruitGroup.add(m);
-    });
-    enemies.forEach((e,i)=>rebuildSnake3D(enemyGroups[i],e.trail,e.x,e.y,enemyRadius(e),e.col.hex));
-    if(!over){
-      const sprinting=shiftHeld&&targetLen>MIN_LEN;
-      rebuildSnake3D(playerGroup,trail,head.x,head.y,playerRadius(),sprinting?0x60a5fa:0x2563eb);
-    }
-    camera.position.set(head.x,290,head.y+250);camera.lookAt(head.x,0,head.y);
-    renderer.render(scene,camera);
-  }else{
-    drawFallback2D(now);
-  }
-  raf=requestAnimationFrame(loop);
+  const dt=Math.min(.05,(now-lastT)/1000||0);lastT=now;update(dt);draw(now);
+  if(!over)raf=requestAnimationFrame(loop);
 }
 init();
 <\/script>
 </body>
 </html>"""
 
-components.html(GAME_HTML, height=650, scrolling=False)
+components.html(GAME_HTML, height=640, scrolling=False)
