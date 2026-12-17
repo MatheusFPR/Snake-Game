@@ -14,8 +14,8 @@ GAME_HTML = """<!DOCTYPE html>
 body{margin:0;padding:8px;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;user-select:none}
 .hud{width:100%;max-width:500px;display:flex;justify-content:space-between;align-items:center;gap:8px;background:#f3f4f6;border:1px solid #e5e7eb;border-radius:10px;padding:8px 14px;margin-bottom:8px;font-weight:700;font-size:.95rem}
 .hud span{color:#16a34a;margin-left:4px}
-.stamina-bar{width:76px;height:10px;background:#d1d5db;border-radius:999px;overflow:hidden;display:inline-block;vertical-align:middle;margin-left:6px}
-.stamina-fill{height:100%;width:100%;background:#22c55e;transition:width .08s linear}
+.sprint-tag{font-size:.82rem;color:#374151}
+.sprint-tag b{color:#2563eb}
 .wrap{position:relative;width:100%;max-width:500px;aspect-ratio:1/1;border-radius:14px;overflow:hidden;border:4px solid #3f6212;touch-action:none}
 canvas{width:100%;height:100%;display:block;cursor:crosshair}
 .ov{position:absolute;inset:0;background:rgba(15,23,42,.85);display:none;flex-direction:column;align-items:center;justify-content:center;color:#fff;text-align:center;padding:20px}
@@ -28,7 +28,7 @@ button{background:#22c55e;color:#052e16;border:0;border-radius:10px;padding:12px
 <body>
 <div class="hud">
   <div>Placar:<span id="sc">0</span></div>
-  <div>Sprint [Shift]:<span class="stamina-bar"><span class="stamina-fill" id="stFill"></span></span></div>
+  <div class="sprint-tag">Sprint [Shift]: <b id="spState">PRONTO</b></div>
   <div>Fruta:<span id="fr">🍎</span></div>
 </div>
 <div class="wrap">
@@ -42,13 +42,14 @@ button{background:#22c55e;color:#052e16;border:0;border-radius:10px;padding:12px
 </div>
 <script>
 const c=document.getElementById("c"),ctx=c.getContext("2d");
-const sc=document.getElementById("sc"),stFill=document.getElementById("stFill"),fr=document.getElementById("fr");
+const sc=document.getElementById("sc"),spState=document.getElementById("spState"),fr=document.getElementById("fr");
 const ov=document.getElementById("ov"),fs=document.getElementById("fs"),rb=document.getElementById("rb");
 const G=26,CS=c.width/G,BASE_SPD=115,SPRINT_MULT=1.95,TURN_SPD=7.5,BODY_R=9.5,FRUIT_R=16;
+const MIN_LEN=36,START_LEN=80,SHRINK_RATE=26;
 const FR=["🍎","🍌","🍇","🍓","🍊","🍉","🍍","🍒"];
 const FLOWERS=Array.from({length:18},(_,i)=>({x:((i*37)%G)+.5,y:((i*61)%G)+.5,r:2+i%3,col:i%2?"#fef08a":"#fbcfe8"}));
-let head={x:180,y:260},angle=0,targetPt=null,trail=[],targetLen=70;
-let fruit={x:360,y:260,i:0},parts=[],score=0,bonusSpd=0,stamina=100,shiftHeld=false;
+let head={x:180,y:260},angle=0,targetPt=null,trail=[],targetLen=START_LEN;
+let fruit={x:360,y:260,i:0},parts=[],score=0,bonusSpd=0,shiftHeld=false;
 let lastT=0,over=false,raf;
 
 function normA(a){while(a>Math.PI)a-=Math.PI*2;while(a<-Math.PI)a+=Math.PI*2;return a;}
@@ -65,14 +66,10 @@ function burst(x,y){
   }
 }
 function hud(){sc.textContent=score;fr.textContent=FR[fruit.i];}
-function updateStaminaUI(){
-  stFill.style.width=Math.max(0,Math.min(100,stamina))+"%";
-  stFill.style.background=stamina<25?"#f59e0b":"#22c55e";
-}
 function init(){
-  head={x:180,y:260};angle=0;targetPt=null;targetLen=70;bonusSpd=0;score=0;stamina=100;parts=[];over=false;
+  head={x:180,y:260};angle=0;targetPt=null;targetLen=START_LEN;bonusSpd=0;score=0;parts=[];over=false;
   trail=[];for(let d=0;d<=targetLen;d+=3)trail.push({x:head.x-d,y:head.y});
-  spawnFruit();hud();updateStaminaUI();ov.classList.remove("on");
+  spawnFruit();hud();ov.classList.remove("on");
   lastT=performance.now();if(raf)cancelAnimationFrame(raf);raf=requestAnimationFrame(loop);
 }
 function setPt(cx,cy){
@@ -90,9 +87,19 @@ rb.onclick=init;
 
 function update(dt){
   if(over)return;
-  const sprinting=shiftHeld&&stamina>1;
-  if(sprinting){stamina=Math.max(0,stamina-42*dt);}else{stamina=Math.min(100,stamina+24*dt);}
-  updateStaminaUI();
+  const canSprint=targetLen>MIN_LEN;
+  const sprinting=shiftHeld&&canSprint;
+  if(sprinting){
+    targetLen=Math.max(MIN_LEN,targetLen-SHRINK_RATE*dt);
+    spState.textContent="ATIVO";spState.style.color="#16a34a";
+    if(Math.random()<.4&&trail.length>1){
+      const tail=trail[trail.length-1];
+      parts.push({x:tail.x,y:tail.y,vx:(Math.random()-.5)*.8,vy:(Math.random()-.5)*.8,life:.7,col:"#93c5fd"});
+    }
+  }else{
+    spState.textContent=canSprint?"PRONTO":"CURTA";
+    spState.style.color=canSprint?"#2563eb":"#ef4444";
+  }
   if(targetPt){
     const desired=Math.atan2(targetPt.y-head.y,targetPt.x-head.x);
     const diff=normA(desired-angle);
@@ -119,7 +126,7 @@ function update(dt){
     }
   }
   if(Math.hypot(head.x-fruit.x,head.y-fruit.y)<BODY_R+FRUIT_R*.85){
-    score++;targetLen+=14;bonusSpd=Math.min(130,bonusSpd+5);
+    score++;targetLen+=18;bonusSpd=Math.min(130,bonusSpd+5);
     burst(fruit.x,fruit.y);spawnFruit();hud();
   }
 }
@@ -144,8 +151,9 @@ function draw(now){
     if(Math.abs(p.x-pv.x)>c.width*.5||Math.abs(p.y-pv.y)>c.height*.5)ctx.moveTo(p.x,p.y);
     else ctx.lineTo(p.x,p.y);
   });};
+  const sprinting=shiftHeld&&targetLen>MIN_LEN;
   ctx.strokeStyle="#1d4ed8";ctx.lineWidth=BODY_R*2.2;path();ctx.stroke();
-  ctx.strokeStyle=shiftHeld&&stamina>1?"#60a5fa":"#3b82f6";ctx.lineWidth=BODY_R*1.85;path();ctx.stroke();
+  ctx.strokeStyle=sprinting?"#60a5fa":"#3b82f6";ctx.lineWidth=BODY_R*1.85;path();ctx.stroke();
   ctx.fillStyle="#2563eb";ctx.beginPath();ctx.arc(head.x,head.y,BODY_R*1.08,0,Math.PI*2);ctx.fill();
   const fx=Math.cos(angle)*4.2,fy=Math.sin(angle)*4.2,sx=-Math.sin(angle)*4.2,sy=Math.cos(angle)*4.2;
   const e1={x:head.x+fx+sx,y:head.y+fy+sy},e2={x:head.x+fx-sx,y:head.y+fy-sy};
