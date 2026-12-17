@@ -18,7 +18,9 @@ body{margin:0;padding:8px;font-family:sans-serif;display:flex;flex-direction:col
 .sprint-tag b{color:#2563eb}
 .wrap{position:relative;width:100%;max-width:520px;aspect-ratio:1/1;border-radius:14px;overflow:hidden;border:4px solid #3f6212;touch-action:none}
 canvas{width:100%;height:100%;display:block;cursor:crosshair;outline:none}
-.ov{position:absolute;inset:0;background:rgba(15,23,42,.85);display:none;flex-direction:column;align-items:center;justify-content:center;color:#fff;text-align:center;padding:20px}
+.joy-base{position:absolute;left:18px;bottom:18px;width:104px;height:104px;border-radius:50%;background:rgba(15,23,42,.35);border:2px solid rgba(255,255,255,.45);display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:5}
+.joy-knob{width:42px;height:42px;border-radius:50%;background:rgba(255,255,255,.85);box-shadow:0 3px 10px rgba(0,0,0,.3);transform:translate(0px,0px);transition:transform .04s linear}
+.ov{position:absolute;inset:0;background:rgba(15,23,42,.85);display:none;flex-direction:column;align-items:center;justify-content:center;color:#fff;text-align:center;padding:20px;z-index:10}
 .ov.on{display:flex}
 .ov h2{margin:0 0 8px;color:#f87171;font-size:2rem}
 .ov .fs{font-size:1.3rem;color:#4ade80;font-weight:700;margin:10px 0 18px}
@@ -32,8 +34,9 @@ button{background:#22c55e;color:#052e16;border:0;border-radius:10px;padding:12px
   <div class="sprint-tag">Sprint [Shift]: <b id="spState">PRONTO</b></div>
   <div>Fruta:<span id="fr">🍎</span></div>
 </div>
-<div class="wrap">
+<div class="wrap" id="wrap">
   <canvas id="c" width="520" height="520" tabindex="0"></canvas>
+  <div class="joy-base" id="joyBase"><div class="joy-knob" id="joyKnob"></div></div>
   <div class="ov" id="ov">
     <h2>Fim de Jogo</h2>
     <div id="reason">Você colidiu!</div>
@@ -41,17 +44,19 @@ button{background:#22c55e;color:#052e16;border:0;border-radius:10px;padding:12px
     <button id="rb" type="button">Reiniciar Jogo</button>
   </div>
 </div>
-<div class="hint">W A S D, setas ou mouse/touch • Shift dá sprint (diminui o tamanho) • Crescimento 0.3x por fruta</div>
+<div class="hint">Analógico na tela (mobile/touch), W A S D, setas ou mouse • Shift dá sprint</div>
 <script>
 const c=document.getElementById("c"),ctx=c.getContext("2d");
+const wrapEl=document.getElementById("wrap"),joyBase=document.getElementById("joyBase"),joyKnob=document.getElementById("joyKnob");
 const sc=document.getElementById("sc"),spState=document.getElementById("spState"),fr=document.getElementById("fr");
 const ov=document.getElementById("ov"),fs=document.getElementById("fs"),rb=document.getElementById("rb"),reasonEl=document.getElementById("reason");
 const MAP=1200,TILE=40,BASE_SPD=125,SPRINT_MULT=1.9,TURN_SPD=8.2,FRUIT_R=16,MIN_FRUITS=26;
-const MIN_LEN=36,START_LEN=85,SHRINK_RATE=26,ENEMY_COUNT=4,BASE_R=8.5,MAX_R=24,GROWTH_MULT=0.3;
+const MIN_LEN=36,START_LEN=85,SHRINK_RATE=26,ENEMY_COUNT=4,BASE_R=8.5,MAX_R=26,GROWTH_MULT=0.3;
 const FR=["🍎","🍌","🍇","🍓","🍊","🍉","🍍","🍒"];
 const E_COLS=[["#ef4444","#991b1b"],["#a855f7","#6b21a8"],["#f97316","#9a3412"],["#ec4899","#9d174d"]];
 const FLOWERS=Array.from({length:64},(_,i)=>({x:((i*97)%MAP),y:((i*151)%MAP),r:2.5+i%3,col:i%2?"#fef08a":"#fbcfe8"}));
-let head,angle,targetPt=null,inputMode="mouse",keys={},trail=[],targetLen=START_LEN;
+let head,angle,targetPt=null,joyAngle=null,joyActive=false,joyTouchId=null;
+let inputMode="mouse",keys={},trail=[],targetLen=START_LEN;
 let fruits=[],parts=[],rings=[],enemies=[],score=0,bonusSpd=0,shiftHeld=false,cam={x:0,y:0},lastT=0,over=false,raf;
 
 function normA(a){while(a>Math.PI)a-=Math.PI*2;while(a<-Math.PI)a+=Math.PI*2;return a;}
@@ -62,8 +67,8 @@ function wDist(ax,ay,bx,by){
   if(dy>MAP/2)dy-=MAP;if(dy<-MAP/2)dy+=MAP;
   return {dx,dy,d:Math.hypot(dx,dy)};
 }
-function playerRadius(){return Math.min(MAX_R,BASE_R+Math.max(0,targetLen-START_LEN)*0.06);}
-function enemyRadius(e){return Math.min(MAX_R,BASE_R+Math.max(0,e.len-75)*0.06);}
+function playerRadius(){return Math.min(MAX_R,BASE_R+Math.max(0,targetLen-START_LEN)*0.09);}
+function enemyRadius(e){return Math.min(MAX_R,BASE_R+Math.max(0,e.len-75)*0.09);}
 function randomFruit(x,y,excludeIdx){
   let i=Math.floor(Math.random()*FR.length);
   if(excludeIdx!==undefined&&i===excludeIdx)i=(i+1)%FR.length;
@@ -106,9 +111,13 @@ function endGame(msg){
   over=true;reasonEl.textContent=msg;fs.textContent="Placar final: "+score;ov.classList.add("on");
 }
 function hud(){sc.textContent=score;fr.textContent=FR[fruits.length?fruits[0].i:0];}
+function resetJoy(){
+  joyActive=false;joyTouchId=null;joyAngle=null;
+  joyKnob.style.transform="translate(0px,0px)";
+}
 function init(){
   head={x:MAP/2,y:MAP/2};angle=0;targetPt=null;inputMode="mouse";keys={};
-  targetLen=START_LEN;bonusSpd=0;score=0;parts=[];rings=[];fruits=[];over=false;
+  resetJoy();targetLen=START_LEN;bonusSpd=0;score=0;parts=[];rings=[];fruits=[];over=false;
   trail=[];for(let d=0;d<=targetLen;d+=3)trail.push({x:head.x-d,y:head.y});
   enemies=Array.from({length:ENEMY_COUNT},(_,i)=>makeEnemy(i));
   ensureFruits();hud();
@@ -124,10 +133,43 @@ function setPt(cx,cy){
   targetPt={x:(cx-r.left)*(c.width/r.width),y:(cy-r.top)*(c.height/r.height)};
   inputMode="mouse";
 }
+function updateJoyFromClient(cx,cy){
+  const bRect=joyBase.getBoundingClientRect();
+  const centerX=bRect.left+bRect.width/2;
+  const centerY=bRect.top+bRect.height/2;
+  const maxR=bRect.width*0.36;
+  let dx=cx-centerX,dy=cy-centerY;
+  const dist=Math.hypot(dx,dy);
+  if(dist>maxR){dx=(dx/dist)*maxR;dy=(dy/dist)*maxR;}
+  joyKnob.style.transform=`translate(${dx.toFixed(1)}px,${dy.toFixed(1)}px)`;
+  if(dist>6){
+    joyAngle=Math.atan2(dy,dx);
+    inputMode="joy";
+  }
+}
 c.addEventListener("mousemove",e=>setPt(e.clientX,e.clientY));
 c.addEventListener("mousedown",e=>setPt(e.clientX,e.clientY));
-c.addEventListener("touchstart",e=>{e.preventDefault();setPt(e.touches[0].clientX,e.touches[0].clientY)},{passive:false});
-c.addEventListener("touchmove",e=>{e.preventDefault();setPt(e.touches[0].clientX,e.touches[0].clientY)},{passive:false});
+wrapEl.addEventListener("touchstart",e=>{
+  if(over)return;
+  e.preventDefault();
+  const t=e.changedTouches[0];
+  joyActive=true;joyTouchId=t.identifier;
+  updateJoyFromClient(t.clientX,t.clientY);
+},{passive:false});
+wrapEl.addEventListener("touchmove",e=>{
+  if(over||!joyActive)return;
+  e.preventDefault();
+  for(const t of e.changedTouches){
+    if(t.identifier===joyTouchId){updateJoyFromClient(t.clientX,t.clientY);break;}
+  }
+},{passive:false});
+wrapEl.addEventListener("touchend",e=>{
+  for(const t of e.changedTouches){
+    if(t.identifier===joyTouchId){resetJoy();break;}
+  }
+},{passive:false});
+wrapEl.addEventListener("touchcancel",()=>resetJoy(),{passive:false});
+
 window.addEventListener("keydown",e=>{
   const code=e.code||"";
   const k=(e.key||"").toLowerCase();
@@ -239,7 +281,10 @@ function update(dt){
     spState.textContent=canSprint?"PRONTO":"CURTA";
     spState.style.color=canSprint?"#2563eb":"#ef4444";
   }
-  if(inputMode==="keys"){
+  if(inputMode==="joy"&&joyAngle!==null){
+    const diff=normA(joyAngle-angle);
+    angle=normA(angle+Math.sign(diff)*Math.min(Math.abs(diff),TURN_SPD*1.3*dt));
+  }else if(inputMode==="keys"){
     const right=keys["d"]||keys["arrowright"]||keys["KeyD"]||keys["ArrowRight"];
     const left=keys["a"]||keys["arrowleft"]||keys["KeyA"]||keys["ArrowLeft"];
     const down=keys["s"]||keys["arrowdown"]||keys["KeyS"]||keys["ArrowDown"];
@@ -267,7 +312,7 @@ function update(dt){
     const f=fruits[fi];
     if(wDist(head.x,head.y,f.x,f.y).d<pR+FRUIT_R*.95){
       score++;
-      targetLen+=18*GROWTH_MULT;
+      targetLen+=28*(1+GROWTH_MULT);
       bonusSpd=Math.min(120,bonusSpd+4);
       burst(f.x,f.y);fruits.splice(fi,1);ensureFruits();hud();
     }
@@ -293,7 +338,7 @@ function update(dt){
     for(let fi=fruits.length-1;fi>=0;fi--){
       const f=fruits[fi];
       if(wDist(e.x,e.y,f.x,f.y).d<eR+FRUIT_R*.85){
-        e.len+=14*GROWTH_MULT;fruits.splice(fi,1);ensureFruits();
+        e.len+=22*(1+GROWTH_MULT);fruits.splice(fi,1);ensureFruits();
       }
     }
     for(let i=0;i<e.trail.length;i++){
@@ -305,7 +350,7 @@ function update(dt){
       if(wDist(e.x,e.y,trail[i].x,trail[i].y).d<eR+pR*.85){
         burst(e.x,e.y,e.col[0]);
         dropFruitsFromTrail(e.trail,8);
-        score+=3;targetLen+=24*GROWTH_MULT;hud();
+        score+=3;targetLen+=32*(1+GROWTH_MULT);hud();
         enemies[ei]=makeEnemy(ei);
         break;
       }
