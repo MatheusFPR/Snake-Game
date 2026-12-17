@@ -1,1 +1,2 @@
 # Bibliotecas Python
+streamlit
