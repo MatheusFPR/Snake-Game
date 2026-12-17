@@ -85,9 +85,9 @@ GAME_HTML = """
     aspect-ratio: 1 / 1;
     border-radius: 16px;
     overflow: hidden;
-    border: 3px solid #1f2937;
-    background: #0f172a;
-    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.14);
+    border: 4px solid #3f6212;
+    background: #4d7c0f;
+    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.18);
     touch-action: none;
   }
   canvas {
@@ -99,7 +99,7 @@ GAME_HTML = """
   .overlay {
     position: absolute;
     inset: 0;
-    background: rgba(15, 23, 42, 0.84);
+    background: rgba(15, 23, 42, 0.82);
     backdrop-filter: blur(3px);
     display: none;
     flex-direction: column;
@@ -198,21 +198,21 @@ GAME_HTML = """
   const SPEEDUP_PER_FRUIT_MS = 6;
 
   const FRUITS = [
-    { emoji: "🍎", color: "#ef4444" },
-    { emoji: "🍌", color: "#eab308" },
-    { emoji: "🍇", color: "#a855f7" },
-    { emoji: "🍓", color: "#f43f5e" },
-    { emoji: "🍊", color: "#f97316" },
-    { emoji: "🍉", color: "#10b981" },
-    { emoji: "🍍", color: "#facc15" },
-    { emoji: "🍒", color: "#dc2626" },
+    { emoji: "🍎" },
+    { emoji: "🍌" },
+    { emoji: "🍇" },
+    { emoji: "🍓" },
+    { emoji: "🍊" },
+    { emoji: "🍉" },
+    { emoji: "🍍" },
+    { emoji: "🍒" },
   ];
 
   let snake = [];
   let dir = { x: 1, y: 0 };
   let nextDir = { x: 1, y: 0 };
   let fruit = { x: 15, y: 13, index: 0 };
-  let pointerTarget = null; // Coordenadas em pixels do canvas
+  let pointerTarget = null;
   let score = 0;
   let stepIntervalMs = INITIAL_STEP_MS;
   let lastStepTime = 0;
@@ -249,265 +249,4 @@ GAME_HTML = """
   function updateHud() {
     scoreEl.textContent = String(score);
     const mult = (INITIAL_STEP_MS / stepIntervalMs).toFixed(1);
-    speedEl.textContent = `${mult}x`;
-    fruitBadgeEl.textContent = FRUITS[fruit.index].emoji;
-  }
-
-  function initGame() {
-    const startX = Math.floor(GRID_SIZE / 2) - 2;
-    const startY = Math.floor(GRID_SIZE / 2);
-    snake = [
-      { x: startX, y: startY },
-      { x: startX - 1, y: startY },
-      { x: startX - 2, y: startY },
-    ];
-    dir = { x: 1, y: 0 };
-    nextDir = { x: 1, y: 0 };
-    pointerTarget = null;
-    score = 0;
-    stepIntervalMs = INITIAL_STEP_MS;
-    gameOver = false;
-    fruit = { x: startX + 6, y: startY, index: 0 };
-    spawnFruit();
-    updateHud();
-    overlayEl.classList.remove("active");
-    lastStepTime = performance.now();
-    if (animFrameId) cancelAnimationFrame(animFrameId);
-    animFrameId = requestAnimationFrame(loop);
-  }
-
-  // Converte coordenadas de cliente (mouse ou touch) para coordenadas internas do canvas
-  function updatePointerPosition(clientX, clientY) {
-    if (gameOver) return;
-    const rect = canvas.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
-    const px = (clientX - rect.left) * scaleX;
-    const py = (clientY - rect.top) * scaleY;
-    pointerTarget = { x: px, y: py };
-    steerTowardPointer();
-  }
-
-  function steerTowardPointer() {
-    if (!pointerTarget || snake.length === 0) return;
-    const head = snake[0];
-    const headCenterX = (head.x + 0.5) * CELL_SIZE;
-    const headCenterY = (head.y + 0.5) * CELL_SIZE;
-
-    const dx = pointerTarget.x - headCenterX;
-    const dy = pointerTarget.y - headCenterY;
-
-    // Evita inversão imediata de 180 graus sobre o próprio pescoço
-    const candidates = [];
-    if (Math.abs(dx) >= Math.abs(dy)) {
-      if (Math.abs(dx) > CELL_SIZE * 0.25) {
-        candidates.push({ x: dx > 0 ? 1 : -1, y: 0 });
-      }
-      if (Math.abs(dy) > CELL_SIZE * 0.25) {
-        candidates.push({ x: 0, y: dy > 0 ? 1 : -1 });
-      }
-    } else {
-      if (Math.abs(dy) > CELL_SIZE * 0.25) {
-        candidates.push({ x: 0, y: dy > 0 ? 1 : -1 });
-      }
-      if (Math.abs(dx) > CELL_SIZE * 0.25) {
-        candidates.push({ x: dx > 0 ? 1 : -1, y: 0 });
-      }
-    }
-
-    for (const cand of candidates) {
-      const isOpposite = (cand.x === -dir.x && cand.y === -dir.y);
-      if (!isOpposite) {
-        nextDir = cand;
-        break;
-      }
-    }
-  }
-
-  // Eventos de mouse
-  canvas.addEventListener("mousemove", (e) => {
-    updatePointerPosition(e.clientX, e.clientY);
-  });
-  canvas.addEventListener("mousedown", (e) => {
-    updatePointerPosition(e.clientX, e.clientY);
-  });
-
-  // Eventos de touch (mobile)
-  canvas.addEventListener("touchstart", (e) => {
-    if (e.touches.length > 0) {
-      e.preventDefault();
-      updatePointerPosition(e.touches[0].clientX, e.touches[0].clientY);
-    }
-  }, { passive: false });
-
-  canvas.addEventListener("touchmove", (e) => {
-    if (e.touches.length > 0) {
-      e.preventDefault();
-      updatePointerPosition(e.touches[0].clientX, e.touches[0].clientY);
-    }
-  }, { passive: false });
-
-  restartBtn.addEventListener("click", () => {
-    initGame();
-  });
-
-  function step() {
-    steerTowardPointer();
-    dir = { ...nextDir };
-
-    const head = snake[0];
-    // Bordas abertas (wrap-around) sem obstáculos
-    const newHead = {
-      x: (head.x + dir.x + GRID_SIZE) % GRID_SIZE,
-      y: (head.y + dir.y + GRID_SIZE) % GRID_SIZE,
-    };
-
-    const willEat = (newHead.x === fruit.x && newHead.y === fruit.y);
-
-    // Se não vai comer, a cauda avança e libera a última célula
-    const bodyToCheck = willEat ? snake : snake.slice(0, snake.length - 1);
-    const hitSelf = bodyToCheck.some(seg => seg.x === newHead.x && seg.y === newHead.y);
-
-    if (hitSelf) {
-      gameOver = true;
-      finalScoreEl.textContent = `Placar final: ${score}`;
-      overlayEl.classList.add("active");
-      return;
-    }
-
-    snake.unshift(newHead);
-
-    if (willEat) {
-      score += 1;
-      stepIntervalMs = Math.max(MIN_STEP_MS, stepIntervalMs - SPEEDUP_PER_FRUIT_MS);
-      spawnFruit();
-      updateHud();
-    } else {
-      snake.pop();
-    }
-  }
-
-  function draw() {
-    // Fundo da arena
-    ctx.fillStyle = "#0f172a";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    // Grade sutil
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.08)";
-    ctx.lineWidth = 1;
-    for (let i = 1; i < GRID_SIZE; i++) {
-      const pos = i * CELL_SIZE;
-      ctx.beginPath();
-      ctx.moveTo(pos, 0);
-      ctx.lineTo(pos, canvas.height);
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.moveTo(0, pos);
-      ctx.lineTo(canvas.width, pos);
-      ctx.stroke();
-    }
-
-    // Indicador sutil do alvo do ponteiro/touch
-    if (pointerTarget && !gameOver) {
-      ctx.save();
-      ctx.strokeStyle = "rgba(74, 222, 128, 0.35)";
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(pointerTarget.x, pointerTarget.y, 10, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Fruta atual
-    const currentFruit = FRUITS[fruit.index];
-    ctx.font = `${Math.floor(CELL_SIZE * 0.85)}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(
-      currentFruit.emoji,
-      (fruit.x + 0.5) * CELL_SIZE,
-      (fruit.y + 0.54) * CELL_SIZE
-    );
-
-    // Cobrinha
-    for (let i = snake.length - 1; i >= 0; i--) {
-      const seg = snake[i];
-      const isHead = i === 0;
-      const pad = isHead ? 1.5 : 2.5;
-      const radius = isHead ? 6 : 5;
-
-      ctx.fillStyle = isHead ? "#4ade80" : (i % 2 === 0 ? "#22c55e" : "#16a34a");
-      roundRect(
-        ctx,
-        seg.x * CELL_SIZE + pad,
-        seg.y * CELL_SIZE + pad,
-        CELL_SIZE - pad * 2,
-        CELL_SIZE - pad * 2,
-        radius
-      );
-      ctx.fill();
-
-      // Olhos na cabeça indicando sentido
-      if (isHead) {
-        ctx.fillStyle = "#052e16";
-        const cx = (seg.x + 0.5) * CELL_SIZE;
-        const cy = (seg.y + 0.5) * CELL_SIZE;
-        const offsetForward = CELL_SIZE * 0.18;
-        const offsetSide = CELL_SIZE * 0.18;
-
-        let eye1 = { x: cx, y: cy };
-        let eye2 = { x: cx, y: cy };
-
-        if (dir.x === 1) {
-          eye1 = { x: cx + offsetForward, y: cy - offsetSide };
-          eye2 = { x: cx + offsetForward, y: cy + offsetSide };
-        } else if (dir.x === -1) {
-          eye1 = { x: cx - offsetForward, y: cy - offsetSide };
-          eye2 = { x: cx - offsetForward, y: cy + offsetSide };
-        } else if (dir.y === 1) {
-          eye1 = { x: cx - offsetSide, y: cy + offsetForward };
-          eye2 = { x: cx + offsetSide, y: cy + offsetForward };
-        } else if (dir.y === -1) {
-          eye1 = { x: cx - offsetSide, y: cy - offsetForward };
-          eye2 = { x: cx + offsetSide, y: cy - offsetForward };
-        }
-
-        ctx.beginPath();
-        ctx.arc(eye1.x, eye1.y, 2.3, 0, Math.PI * 2);
-        ctx.arc(eye2.x, eye2.y, 2.3, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-  }
-
-  function roundRect(c, x, y, w, h, r) {
-    c.beginPath();
-    c.moveTo(x + r, y);
-    c.arcTo(x + w, y, x + w, y + h, r);
-    c.arcTo(x + w, y + h, x, y + h, r);
-    c.arcTo(x, y + h, x, y, r);
-    c.arcTo(x, y, x + w, y, r);
-    c.closePath();
-  }
-
-  function loop(timestamp) {
-    if (!gameOver && timestamp - lastStepTime >= stepIntervalMs) {
-      step();
-      lastStepTime = timestamp;
-    }
-    draw();
-    if (!gameOver) {
-      animFrameId = requestAnimationFrame(loop);
-    }
-  }
-
-  initGame();
-})();
-</script>
-</body>
-</html>
-"""
-
-components.html(GAME_HTML, height=640, scrolling=False)
+    
