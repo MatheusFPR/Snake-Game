@@ -1,218 +1,120 @@
 import streamlit as st
 import streamlit.components.v1 as components
 
-st.set_page_config(
-    page_title="Jogo da Cobrinha",
-    page_icon="🐍",
-    layout="centered",
-)
+st.set_page_config(page_title="Jogo da Cobrinha", page_icon="🐍", layout="centered")
+st.markdown("<h2 style='text-align:center;margin:0'>🐍 Jogo da Cobrinha</h2>", unsafe_allow_html=True)
 
-st.markdown(
-    """
-    <style>
-        .main .block-container {
-            padding-top: 1.5rem;
-            padding-bottom: 1.5rem;
-            max-width: 680px;
-        }
-        .game-header {
-            text-align: center;
-            margin-bottom: 0.5rem;
-        }
-        .game-header h1 {
-            margin: 0;
-            font-size: 2rem;
-        }
-        .game-header p {
-            margin: 0.25rem 0 0 0;
-            color: #6b7280;
-            font-size: 0.95rem;
-        }
-    </style>
-    <div class="game-header">
-        <h1>🐍 Jogo da Cobrinha</h1>
-        <p>Mova o mouse ou arraste/toque na tela para guiar a cobrinha</p>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
+GAME_HTML = """<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;padding:8px;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;user-select:none}
+.hud{width:100%;max-width:500px;display:flex;justify-content:space-between;background:#f3f4f6;border:1px solid #e5e7eb;border-radius:10px;padding:8px 14px;margin-bottom:8px;font-weight:700}
+.hud span{color:#16a34a;margin-left:4px}
+.wrap{position:relative;width:100%;max-width:500px;aspect-ratio:1/1;border-radius:14px;overflow:hidden;border:4px solid #3f6212;touch-action:none}
+canvas{width:100%;height:100%;display:block;cursor:crosshair}
+.ov{position:absolute;inset:0;background:rgba(15,23,42,.85);display:none;flex-direction:column;align-items:center;justify-content:center;color:#fff;text-align:center;padding:20px}
+.ov.on{display:flex}
+.ov h2{margin:0 0 8px;color:#f87171;font-size:2rem}
+.ov .fs{font-size:1.3rem;color:#4ade80;font-weight:700;margin:10px 0 18px}
+button{background:#22c55e;color:#052e16;border:0;border-radius:10px;padding:12px 24px;font-size:1rem;font-weight:700;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="hud">
+  <div>Placar:<span id="sc">0</span></div>
+  <div>Vel.:<span id="sp">1.0x</span></div>
+  <div>Fruta:<span id="fr">🍎</span></div>
+</div>
+<div class="wrap">
+  <canvas id="c" width="520" height="520"></canvas>
+  <div class="ov" id="ov">
+    <h2>Fim de Jogo</h2>
+    <div>A cobrinha colidiu com ela mesma!</div>
+    <div class="fs" id="fs">Placar final: 0</div>
+    <button id="rb" type="button">Reiniciar Jogo</button>
+  </div>
+</div>
+<script>
+const c=document.getElementById("c"),ctx=c.getContext("2d");
+const sc=document.getElementById("sc"),sp=document.getElementById("sp"),fr=document.getElementById("fr");
+const ov=document.getElementById("ov"),fs=document.getElementById("fs"),rb=document.getElementById("rb");
+const G=26,CS=c.width/G,INIT=190,MIN=65;
+const FR=["🍎","🍌","🍇","🍓","🍊","🍉","🍍","🍒"];
+let sn=[],d={x:1,y:0},nd={x:1,y:0},f={x:15,y:13,i:0},pt=null,score=0,stepMs=INIT,last=0,over=false,raf;
 
-HTML_PARTS = [
-    '<!DOCTYPE html>',
-    '<html lang="pt-BR">',
-    '<head>',
-    '<meta charset="UTF-8" />',
-    '<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />',
-    '<style>',
-    '  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }',
-    '  body { margin: 0; padding: 8px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: transparent; color: #111827; display: flex; flex-direction: column; align-items: center; user-select: none; }',
-    '  .hud { width: 100%; max-width: 520px; display: flex; justify-content: space-between; align-items: center; background: #f3f4f6; border: 1px solid #e5e7eb; border-radius: 12px; padding: 10px 16px; margin-bottom: 10px; font-weight: 600; font-size: 1rem; }',
-    '  .hud-item span { color: #16a34a; font-size: 1.2rem; margin-left: 4px; }',
-    '  .stage-wrapper { position: relative; width: 100%; max-width: 520px; aspect-ratio: 1 / 1; border-radius: 16px; overflow: hidden; border: 4px solid #3f6212; background: #4d7c0f; box-shadow: 0 10px 25px rgba(0, 0, 0, 0.18); touch-action: none; }',
-    '  canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }',
-    '  .overlay { position: absolute; inset: 0; background: rgba(15, 23, 42, 0.82); backdrop-filter: blur(3px); display: none; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: #ffffff; padding: 24px; z-index: 10; }',
-    '  .overlay.active { display: flex; }',
-    '  .overlay h2 { margin: 0 0 8px 0; font-size: 2rem; color: #f87171; }',
-    '  .overlay p { margin: 0 0 20px 0; font-size: 1.15rem; color: #e5e7eb; }',
-    '  .overlay .final-score { font-size: 1.4rem; font-weight: 700; color: #4ade80; margin-bottom: 22px; }',
-    '  .btn-restart { background: #22c55e; color: #052e16; border: none; border-radius: 10px; padding: 12px 24px; font-size: 1.05rem; font-weight: 700; cursor: pointer; transition: transform 0.12s ease, background 0.15s ease; }',
-    '  .btn-restart:hover { background: #4ade80; transform: scale(1.03); }',
-    '  .btn-restart:active { transform: scale(0.98); }',
-    '  .hint { margin-top: 8px; font-size: 0.82rem; color: #6b7280; text-align: center; }',
-    '</style>',
-    '</head>',
-    '<body>',
-    '  <div class="hud">',
-    '    <div class="hud-item">Placar:<span id="scoreValue">0</span></div>',
-    '    <div class="hud-item">Velocidade:<span id="speedValue">1.0x</span></div>',
-    '    <div class="hud-item">Fruta:<span id="fruitBadge">🍎</span></div>',
-    '  </div>',
-    '  <div class="stage-wrapper" id="stageWrapper">',
-    '    <canvas id="gameCanvas" width="520" height="520"></canvas>',
-    '    <div class="overlay" id="gameOverOverlay">',
-    '      <h2>Fim de Jogo</h2>',
-    '      <p>A cobrinha colidiu com o próprio corpo!</p>',
-    '      <div class="final-score" id="finalScoreText">Placar final: 0</div>',
-    '      <button class="btn-restart" id="restartBtn" type="button">Reiniciar Jogo</button>',
-    '    </div>',
-    '  </div>',
-    '  <div class="hint">Sem obstáculos • A cada fruta: +1 ponto, maior velocidade e troca de fruta</div>',
-    '<script>',
-    '(() => {',
-    '  const canvas = document.getElementById("gameCanvas");',
-    '  const ctx = canvas.getContext("2d");',
-    '  const scoreEl = document.getElementById("scoreValue");',
-    '  const speedEl = document.getElementById("speedValue");',
-    '  const fruitBadgeEl = document.getElementById("fruitBadge");',
-    '  const overlayEl = document.getElementById("gameOverOverlay");',
-    '  const finalScoreEl = document.getElementById("finalScoreText");',
-    '  const restartBtn = document.getElementById("restartBtn");',
-    '  const GRID_SIZE = 26;',
-    '  const CELL_SIZE = canvas.width / GRID_SIZE;',
-    '  const INITIAL_STEP_MS = 190;',
-    '  const MIN_STEP_MS = 65;',
-    '  const SPEEDUP_PER_FRUIT_MS = 6;',
-    '  const FRUITS = [{ emoji: "🍎" }, { emoji: "🍌" }, { emoji: "🍇" }, { emoji: "🍓" }, { emoji: "🍊" }, { emoji: "🍉" }, { emoji: "🍍" }, { emoji: "🍒" }];',
-    '  let snake = [], dir = { x: 1, y: 0 }, nextDir = { x: 1, y: 0 };',
-    '  let fruit = { x: 15, y: 13, index: 0 }, pointerTarget = null;',
-    '  let score = 0, stepIntervalMs = INITIAL_STEP_MS, lastStepTime = 0, gameOver = false, animFrameId = null;',
-    '  function pickNextFruitIndex(excludeIdx) {',
-    '    if (FRUITS.length <= 1) return 0;',
-    '    let idx = Math.floor(Math.random() * FRUITS.length);',
-    '    if (idx === excludeIdx) idx = (idx + 1) % FRUITS.length;',
-    '    return idx;',
-    '  }',
-    '  function spawnFruit() {',
-    '    const occupied = new Set(snake.map(seg => `${seg.x},${seg.y}`));',
-    '    const freeCells = [];',
-    '    for (let x = 0; x < GRID_SIZE; x++) {',
-    '      for (let y = 0; y < GRID_SIZE; y++) {',
-    '        if (!occupied.has(`${x},${y}`)) freeCells.push({ x, y });',
-    '      }',
-    '    }',
-    '    if (freeCells.length === 0) return;',
-    '    const spot = freeCells[Math.floor(Math.random() * freeCells.length)];',
-    '    fruit = { x: spot.x, y: spot.y, index: pickNextFruitIndex(fruit.index) };',
-    '    fruitBadgeEl.textContent = FRUITS[fruit.index].emoji;',
-    '  }',
-    '  function updateHud() {',
-    '    scoreEl.textContent = String(score);',
-    '    speedEl.textContent = `${(INITIAL_STEP_MS / stepIntervalMs).toFixed(1)}x`;',
-    '    fruitBadgeEl.textContent = FRUITS[fruit.index].emoji;',
-    '  }',
-    '  function initGame() {',
-    '    const startX = Math.floor(GRID_SIZE / 2) - 2;',
-    '    const startY = Math.floor(GRID_SIZE / 2);',
-    '    snake = [{ x: startX, y: startY }, { x: startX - 1, y: startY }, { x: startX - 2, y: startY }];',
-    '    dir = { x: 1, y: 0 }; nextDir = { x: 1, y: 0 }; pointerTarget = null;',
-    '    score = 0; stepIntervalMs = INITIAL_STEP_MS; gameOver = false;',
-    '    fruit = { x: startX + 6, y: startY, index: 0 };',
-    '    spawnFruit(); updateHud();',
-    '    overlayEl.classList.remove("active");',
-    '    lastStepTime = performance.now();',
-    '    if (animFrameId) cancelAnimationFrame(animFrameId);',
-    '    animFrameId = requestAnimationFrame(loop);',
-    '  }',
-    '  function updatePointerPosition(clientX, clientY) {',
-    '    if (gameOver) return;',
-    '    const rect = canvas.getBoundingClientRect();',
-    '    if (rect.width <= 0 || rect.height <= 0) return;',
-    '    pointerTarget = { x: (clientX - rect.left) * (canvas.width / rect.width), y: (clientY - rect.top) * (canvas.height / rect.height) };',
-    '    steerTowardPointer();',
-    '  }',
-    '  function steerTowardPointer() {',
-    '    if (!pointerTarget || snake.length === 0) return;',
-    '    const head = snake[0];',
-    '    const dx = pointerTarget.x - (head.x + 0.5) * CELL_SIZE;',
-    '    const dy = pointerTarget.y - (head.y + 0.5) * CELL_SIZE;',
-    '    const candidates = [];',
-    '    if (Math.abs(dx) >= Math.abs(dy)) {',
-    '      if (Math.abs(dx) > CELL_SIZE * 0.25) candidates.push({ x: dx > 0 ? 1 : -1, y: 0 });',
-    '      if (Math.abs(dy) > CELL_SIZE * 0.25) candidates.push({ x: 0, y: dy > 0 ? 1 : -1 });',
-    '    } else {',
-    '      if (Math.abs(dy) > CELL_SIZE * 0.25) candidates.push({ x: 0, y: dy > 0 ? 1 : -1 });',
-    '      if (Math.abs(dx) > CELL_SIZE * 0.25) candidates.push({ x: dx > 0 ? 1 : -1, y: 0 });',
-    '    }',
-    '    for (const cand of candidates) {',
-    '      if (!(cand.x === -dir.x && cand.y === -dir.y)) { nextDir = cand; break; }',
-    '    }',
-    '  }',
-    '  canvas.addEventListener("mousemove", (e) => updatePointerPosition(e.clientX, e.clientY));',
-    '  canvas.addEventListener("mousedown", (e) => updatePointerPosition(e.clientX, e.clientY));',
-    '  canvas.addEventListener("touchstart", (e) => { if (e.touches.length > 0) { e.preventDefault(); updatePointerPosition(e.touches[0].clientX, e.touches[0].clientY); } }, { passive: false });',
-    '  canvas.addEventListener("touchmove", (e) => { if (e.touches.length > 0) { e.preventDefault(); updatePointerPosition(e.touches[0].clientX, e.touches[0].clientY); } }, { passive: false });',
-    '  restartBtn.addEventListener("click", () => initGame());',
-    '  function step() {',
-    '    steerTowardPointer();',
-    '    dir = { ...nextDir };',
-    '    const head = snake[0];',
-    '    const newHead = { x: (head.x + dir.x + GRID_SIZE) % GRID_SIZE, y: (head.y + dir.y + GRID_SIZE) % GRID_SIZE };',
-    '    const willEat = (newHead.x === fruit.x && newHead.y === fruit.y);',
-    '    const bodyToCheck = willEat ? snake : snake.slice(0, snake.length - 1);',
-    '    if (bodyToCheck.some(seg => seg.x === newHead.x && seg.y === newHead.y)) {',
-    '      gameOver = true;',
-    '      finalScoreEl.textContent = `Placar final: ${score}`;',
-    '      overlayEl.classList.add("active");',
-    '      return;',
-    '    }',
-    '    snake.unshift(newHead);',
-    '    if (willEat) {',
-    '      score += 1;',
-    '      stepIntervalMs = Math.max(MIN_STEP_MS, stepIntervalMs - SPEEDUP_PER_FRUIT_MS);',
-    '      spawnFruit();',
-    '      updateHud();',
-    '    } else {',
-    '      snake.pop();',
-    '    }',
-    '  }',
-    '  function drawGrassBackground() {',
-    '    for (let y = 0; y < GRID_SIZE; y++) {',
-    '      for (let x = 0; x < GRID_SIZE; x++) {',
-    '        ctx.fillStyle = (x + y) % 2 === 0 ? "#86c232" : "#7ab42b";',
-    '        ctx.fillRect(x * CELL_SIZE, y * CELL_SIZE, CELL_SIZE, CELL_SIZE);',
-    '      }',
-    '    }',
-    '  }',
-    '  function drawSmoothSnake() {',
-    '    if (snake.length === 0) return;',
-    '    ctx.save(); ctx.lineCap = "round"; ctx.lineJoin = "round";',
-    '    const drawPath = () => {',
-    '      ctx.beginPath();',
-    '      for (let i = 0; i < snake.length; i++) {',
-    '        const curr = snake[i];',
-    '        const cx = (curr.x + 0.5) * CELL_SIZE, cy = (curr.y + 0.5) * CELL_SIZE;',
-    '        if (i === 0) { ctx.moveTo(cx, cy); }',
-    '        else {',
-    '          const prev = snake[i - 1];',
-    '          if (Math.abs(curr.x - prev.x) > 1 || Math.abs(curr.y - prev.y) > 1) ctx.moveTo(cx, cy);',
-    '          else ctx.lineTo(cx, cy);',
-    '        }',
-    '      }',
-    '    };',
-    '    ctx.strokeStyle = "#1d4ed8"; ctx.lineWidth = CELL_SIZE * 0.92; drawPath(); ctx.stroke();',
-    '    ctx.strokeStyle = "#3b82f6"; ctx.lineWidth = CELL_SIZE * 0.78; drawPath(); ctx.stroke();',
-    '    const head = snake[0], hx = (head.x + 0.5) * CELL_SIZE, hy = (head.y + 0.5) * CELL_SIZE;',
-    '    ctx.fillStyle = "#2563eb"; ctx.beginPath(); ctx.arc(hx, hy, CELL_SIZE * 0.48, 0, Math.PI * 2); ctx.fill();',
-    '    const fOff = CELL_SIZE * 0.16, sOff = CELL_SIZE * 0.18;',
-    '    let e1 = { x: hx, y: hy }, e2 = { x: hx, y: hy };',
-    '    if (dir.
+function spawn(){
+  const occ=new Set(sn.map(s=>s.x+","+s.y)),free=[];
+  for(let x=0;x<G;x++)for(let y=0;y<G;y++)if(!occ.has(x+","+y))free.push({x,y});
+  if(!free.length)return;
+  const p=free[Math.floor(Math.random()*free.length)];
+  let i=Math.floor(Math.random()*FR.length);
+  if(i===f.i)i=(i+1)%FR.length;
+  f={x:p.x,y:p.y,i};fr.textContent=FR[i];
+}
+function hud(){sc.textContent=score;sp.textContent=(INIT/stepMs).toFixed(1)+"x";fr.textContent=FR[f.i];}
+function init(){
+  sn=[{x:11,y:13},{x:10,y:13},{x:9,y:13}];
+  d={x:1,y:0};nd={x:1,y:0};pt=null;score=0;stepMs=INIT;over=false;
+  spawn();hud();ov.classList.remove("on");last=performance.now();
+  if(raf)cancelAnimationFrame(raf);raf=requestAnimationFrame(loop);
+}
+function setPt(cx,cy){
+  if(over)return;
+  const r=c.getBoundingClientRect();
+  pt={x:(cx-r.left)*(c.width/r.width),y:(cy-r.top)*(c.height/r.height)};
+  steer();
+}
+function steer(){
+  if(!pt||!sn.length)return;
+  const h=sn[0],dx=pt.x-(h.x+.5)*CS,dy=pt.y-(h.y+.5)*CS;
+  const cs=Math.abs(dx)>=Math.abs(dy)?[{x:dx>0?1:-1,y:0},{x:0,y:dy>0?1:-1}]:[{x:0,y:dy>0?1:-1},{x:dx>0?1:-1,y:0}];
+  for(const k of cs)if(!(k.x===-d.x&&k.y===-d.y)){nd=k;break;}
+}
+c.addEventListener("mousemove",e=>setPt(e.clientX,e.clientY));
+c.addEventListener("mousedown",e=>setPt(e.clientX,e.clientY));
+c.addEventListener("touchstart",e=>{e.preventDefault();setPt(e.touches[0].clientX,e.touches[0].clientY)},{passive:false});
+c.addEventListener("touchmove",e=>{e.preventDefault();setPt(e.touches[0].clientX,e.touches[0].clientY)},{passive:false});
+rb.onclick=init;
+
+function step(){
+  steer();d={...nd};
+  const h=sn[0],nh={x:(h.x+d.x+G)%G,y:(h.y+d.y+G)%G};
+  const eat=nh.x===f.x&&nh.y===f.y;
+  const body=eat?sn:sn.slice(0,-1);
+  if(body.some(s=>s.x===nh.x&&s.y===nh.y)){
+    over=true;fs.textContent="Placar final: "+score;ov.classList.add("on");return;
+  }
+  sn.unshift(nh);
+  if(eat){score++;stepMs=Math.max(MIN,stepMs-6);spawn();hud();}else sn.pop();
+}
+function draw(){
+  for(let y=0;y<G;y++)for(let x=0;x<G;x++){ctx.fillStyle=(x+y)%2?"#7ab42b":"#86c232";ctx.fillRect(x*CS,y*CS,CS,CS);}
+  ctx.save();ctx.shadowColor="rgba(0,0,0,.3)";ctx.shadowBlur=4;
+  ctx.font=Math.floor(CS*1.25)+"px sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";
+  ctx.fillText(FR[f.i],(f.x+.5)*CS,(f.y+.56)*CS);ctx.restore();
+  ctx.save();ctx.lineCap="round";ctx.lineJoin="round";
+  const path=()=>{ctx.beginPath();sn.forEach((s,i)=>{const x=(s.x+.5)*CS,y=(s.y+.5)*CS;if(!i||Math.abs(s.x-sn[i-1].x)>1||Math.abs(s.y-sn[i-1].y)>1)ctx.moveTo(x,y);else ctx.lineTo(x,y);});};
+  ctx.strokeStyle="#1d4ed8";ctx.lineWidth=CS*.92;path();ctx.stroke();
+  ctx.strokeStyle="#3b82f6";ctx.lineWidth=CS*.78;path();ctx.stroke();
+  const h=sn[0],hx=(h.x+.5)*CS,hy=(h.y+.5)*CS;
+  ctx.fillStyle="#2563eb";ctx.beginPath();ctx.arc(hx,hy,CS*.48,0,Math.PI*2);ctx.fill();
+  const ex1={x:hx+d.x*3.5-d.y*3.5,y:hy+d.y*3.5+d.x*3.5};
+  const ex2={x:hx+d.x*3.5+d.y*3.5,y:hy+d.y*3.5-d.x*3.5};
+  ctx.fillStyle="#fff";ctx.beginPath();ctx.arc(ex1.x,ex1.y,3.5,0,7);ctx.arc(ex2.x,ex2.y,3.5,0,7);ctx.fill();
+  ctx.fillStyle="#0f172a";ctx.beginPath();ctx.arc(ex1.x+d.x,ex1.y+d.y,1.8,0,7);ctx.arc(ex2.x+d.x,ex2.y+d.y,1.8,0,7);ctx.fill();
+  ctx.restore();
+}
+function loop(t){
+  if(!over&&t-last>=stepMs){step();last=t;}
+  draw();if(!over)raf=requestAnimationFrame(loop);
+}
+init();
+</script>
+</body>
+</html>"""
+
+components.html(GAME_HTML, height=620, scrolling=False)
