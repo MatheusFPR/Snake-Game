@@ -41,13 +41,13 @@ button{background:#22c55e;color:#052e16;border:0;border-radius:10px;padding:12px
     <button id="rb" type="button">Reiniciar Jogo</button>
   </div>
 </div>
-<div class="hint">W A S D, setas ou mouse/touch • Shift dá sprint (diminui o tamanho) • Crescimento 1.5x por fruta</div>
+<div class="hint">W A S D, setas ou mouse/touch • Shift dá sprint (diminui o tamanho) • Crescimento 0.5x por fruta</div>
 <script>
 const c=document.getElementById("c"),ctx=c.getContext("2d");
 const sc=document.getElementById("sc"),spState=document.getElementById("spState"),fr=document.getElementById("fr");
 const ov=document.getElementById("ov"),fs=document.getElementById("fs"),rb=document.getElementById("rb"),reasonEl=document.getElementById("reason");
-const MAP=1200,TILE=40,BASE_SPD=125,SPRINT_MULT=1.9,TURN_SPD=8.2,FRUIT_R=16;
-const MIN_LEN=36,START_LEN=85,SHRINK_RATE=26,ENEMY_COUNT=4,BASE_R=8.5,MAX_R=24,GROWTH_MULT=1.5;
+const MAP=1200,TILE=40,BASE_SPD=125,SPRINT_MULT=1.9,TURN_SPD=8.2,FRUIT_R=16,MIN_FRUITS=26;
+const MIN_LEN=36,START_LEN=85,SHRINK_RATE=26,ENEMY_COUNT=4,BASE_R=8.5,MAX_R=24,GROWTH_MULT=0.5;
 const FR=["🍎","🍌","🍇","🍓","🍊","🍉","🍍","🍒"];
 const E_COLS=[["#ef4444","#991b1b"],["#a855f7","#6b21a8"],["#f97316","#9a3412"],["#ec4899","#9d174d"]];
 const FLOWERS=Array.from({length:64},(_,i)=>({x:((i*97)%MAP),y:((i*151)%MAP),r:2.5+i%3,col:i%2?"#fef08a":"#fbcfe8"}));
@@ -70,7 +70,7 @@ function randomFruit(x,y,excludeIdx){
   return {x:x!==undefined?wrap(x):60+Math.random()*(MAP-120),y:y!==undefined?wrap(y):60+Math.random()*(MAP-120),i};
 }
 function ensureFruits(){
-  while(fruits.length<14){
+  while(fruits.length<MIN_FRUITS){
     fruits.push(randomFruit(undefined,undefined,fruits.length?fruits[fruits.length-1].i:0));
   }
 }
