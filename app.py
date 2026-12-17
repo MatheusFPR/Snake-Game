@@ -17,7 +17,7 @@ body{margin:0;padding:8px;font-family:sans-serif;display:flex;flex-direction:col
 .sprint-tag{font-size:.8rem;color:#374151}
 .sprint-tag b{color:#2563eb}
 .wrap{position:relative;width:100%;max-width:520px;aspect-ratio:1/1;border-radius:14px;overflow:hidden;border:4px solid #3f6212;touch-action:none}
-canvas{width:100%;height:100%;display:block;cursor:crosshair}
+canvas{width:100%;height:100%;display:block;cursor:crosshair;outline:none}
 .ov{position:absolute;inset:0;background:rgba(15,23,42,.85);display:none;flex-direction:column;align-items:center;justify-content:center;color:#fff;text-align:center;padding:20px}
 .ov.on{display:flex}
 .ov h2{margin:0 0 8px;color:#f87171;font-size:2rem}
@@ -33,7 +33,7 @@ button{background:#22c55e;color:#052e16;border:0;border-radius:10px;padding:12px
   <div>Fruta:<span id="fr">🍎</span></div>
 </div>
 <div class="wrap">
-  <canvas id="c" width="520" height="520"></canvas>
+  <canvas id="c" width="520" height="520" tabindex="0"></canvas>
   <div class="ov" id="ov">
     <h2>Fim de Jogo</h2>
     <div id="reason">Você colidiu!</div>
@@ -41,12 +41,12 @@ button{background:#22c55e;color:#052e16;border:0;border-radius:10px;padding:12px
     <button id="rb" type="button">Reiniciar Jogo</button>
   </div>
 </div>
-<div class="hint">W A S D, setas ou mouse/touch • Shift dá sprint e diminui o tamanho • Coma frutas para crescer e engrossar</div>
+<div class="hint">Clique na arena para focar • W A S D ou setas/mouse/touch • Shift dá sprint (diminui o tamanho)</div>
 <script>
 const c=document.getElementById("c"),ctx=c.getContext("2d");
 const sc=document.getElementById("sc"),spState=document.getElementById("spState"),fr=document.getElementById("fr");
 const ov=document.getElementById("ov"),fs=document.getElementById("fs"),rb=document.getElementById("rb"),reasonEl=document.getElementById("reason");
-const MAP=1200,TILE=40,BASE_SPD=125,SPRINT_MULT=1.9,TURN_SPD=7.5,FRUIT_R=16;
+const MAP=1200,TILE=40,BASE_SPD=125,SPRINT_MULT=1.9,TURN_SPD=8.2,FRUIT_R=16;
 const MIN_LEN=36,START_LEN=85,SHRINK_RATE=26,ENEMY_COUNT=4,BASE_R=8.5,MAX_R=22;
 const FR=["🍎","🍌","🍇","🍓","🍊","🍉","🍍","🍒"];
 const E_COLS=[["#ef4444","#991b1b"],["#a855f7","#6b21a8"],["#f97316","#9a3412"],["#ec4899","#9d174d"]];
@@ -62,12 +62,8 @@ function wDist(ax,ay,bx,by){
   if(dy>MAP/2)dy-=MAP;if(dy<-MAP/2)dy+=MAP;
   return {dx,dy,d:Math.hypot(dx,dy)};
 }
-function playerRadius(){
-  return Math.min(MAX_R,BASE_R+Math.max(0,targetLen-START_LEN)*0.045);
-}
-function enemyRadius(e){
-  return Math.min(MAX_R,BASE_R+Math.max(0,e.len-75)*0.045);
-}
+function playerRadius(){return Math.min(MAX_R,BASE_R+Math.max(0,targetLen-START_LEN)*0.045);}
+function enemyRadius(e){return Math.min(MAX_R,BASE_R+Math.max(0,e.len-75)*0.045);}
 function randomFruit(x,y,excludeIdx){
   let i=Math.floor(Math.random()*FR.length);
   if(excludeIdx!==undefined&&i===excludeIdx)i=(i+1)%FR.length;
@@ -89,10 +85,14 @@ function dropFruitsFromTrail(tr,maxCount){
 }
 function makeEnemy(idx){
   let x,y;
-  do{x=Math.random()*MAP;y=Math.random()*MAP;}while(head&&wDist(head.x,head.y,x,y).d<260);
+  do{x=Math.random()*MAP;y=Math.random()*MAP;}while(head&&wDist(head.x,head.y,x,y).d<280);
   const a=Math.random()*Math.PI*2,tr=[];
   for(let k=0;k<=75;k+=4)tr.push({x:wrap(x-Math.cos(a)*k),y:wrap(y-Math.sin(a)*k)});
-  return {x,y,angle:a,trail:tr,len:75,spd:92+Math.random()*24,col:E_COLS[idx%E_COLS.length],wTimer:0,wAngle:a};
+  return {
+    x,y,angle:a,trail:tr,len:75,spd:95+Math.random()*24,
+    col:E_COLS[idx%E_COLS.length],tactic:idx%2===0?"ambush":"flank",
+    side:idx%2===0?1:-1,wTimer:0,wAngle:a
+  };
 }
 function burst(x,y,col){
   for(let k=0;k<16;k++){
@@ -104,22 +104,21 @@ function endGame(msg){
   dropFruitsFromTrail(trail,10);
   over=true;reasonEl.textContent=msg;fs.textContent="Placar final: "+score;ov.classList.add("on");
 }
-function hud(){
-  sc.textContent=score;
-  fr.textContent=FR[fruits.length?fruits[0].i:0];
-}
+function hud(){sc.textContent=score;fr.textContent=FR[fruits.length?fruits[0].i:0];}
 function init(){
-  head={x:MAP/2,y:MAP/2};angle=0;targetPt=null;inputMode="mouse";
+  head={x:MAP/2,y:MAP/2};angle=0;targetPt=null;inputMode="mouse";keys={};
   targetLen=START_LEN;bonusSpd=0;score=0;parts=[];fruits=[];over=false;
   trail=[];for(let d=0;d<=targetLen;d+=3)trail.push({x:head.x-d,y:head.y});
   enemies=Array.from({length:ENEMY_COUNT},(_,i)=>makeEnemy(i));
   ensureFruits();hud();
   cam={x:head.x-c.width/2,y:head.y-c.height/2};
   ov.classList.remove("on");
+  c.focus({preventScroll:true});
   lastT=performance.now();if(raf)cancelAnimationFrame(raf);raf=requestAnimationFrame(loop);
 }
 function setPt(cx,cy){
   if(over)return;
+  c.focus({preventScroll:true});
   const r=c.getBoundingClientRect();
   targetPt={x:(cx-r.left)*(c.width/r.width),y:(cy-r.top)*(c.height/r.height)};
   inputMode="mouse";
@@ -129,16 +128,20 @@ c.addEventListener("mousedown",e=>setPt(e.clientX,e.clientY));
 c.addEventListener("touchstart",e=>{e.preventDefault();setPt(e.touches[0].clientX,e.touches[0].clientY)},{passive:false});
 c.addEventListener("touchmove",e=>{e.preventDefault();setPt(e.touches[0].clientX,e.touches[0].clientY)},{passive:false});
 window.addEventListener("keydown",e=>{
-  const k=e.key.toLowerCase();
-  if(k==="shift")shiftHeld=true;
-  if(["w","a","s","d","arrowup","arrowdown","arrowleft","arrowright"].includes(k)){
-    keys[k]=true;inputMode="keys";e.preventDefault();
+  const code=e.code||"";
+  const k=(e.key||"").toLowerCase();
+  if(k==="shift"||code.startsWith("Shift"))shiftHeld=true;
+  const moveKeys=["w","a","s","d","arrowup","arrowdown","arrowleft","arrowright"];
+  const moveCodes=["KeyW","KeyA","KeyS","KeyD","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"];
+  if(moveKeys.includes(k)||moveCodes.includes(code)){
+    keys[k]=true;keys[code]=true;inputMode="keys";e.preventDefault();
   }
-});
+},{passive:false});
 window.addEventListener("keyup",e=>{
-  const k=e.key.toLowerCase();
-  if(k==="shift")shiftHeld=false;
-  keys[k]=false;
+  const code=e.code||"";
+  const k=(e.key||"").toLowerCase();
+  if(k==="shift"||code.startsWith("Shift"))shiftHeld=false;
+  keys[k]=false;keys[code]=false;
 });
 rb.onclick=init;
 
@@ -153,6 +156,86 @@ function trimTrail(tr,maxLen){
   }
   return kept;
 }
+
+// Avalia o perigo de virar em um ângulo candidato (evita bater no próprio corpo, no jogador e em rivais)
+function dangerScore(e,eR,candAngle,pR){
+  let danger=0;
+  const lookDists=[26,52,82];
+  for(const dist of lookDists){
+    const px=wrap(e.x+Math.cos(candAngle)*dist);
+    const py=wrap(e.y+Math.sin(candAngle)*dist);
+    // Evita o próprio corpo (pula os primeiros pontos logo atrás da cabeça)
+    for(let i=14;i<e.trail.length;i+=2){
+      const d=wDist(px,py,e.trail[i].x,e.trail[i].y).d;
+      if(d<eR*2.1)danger+=(eR*2.1-d)*3.2;
+    }
+    // Evita o corpo do jogador
+    for(let i=0;i<trail.length;i+=2){
+      const d=wDist(px,py,trail[i].x,trail[i].y).d;
+      if(d<pR+eR*1.65)danger+=(pR+eR*1.65-d)*4.5;
+    }
+    // Evita outras inimigas
+    for(const other of enemies){
+      if(other===e)continue;
+      const oR=enemyRadius(other);
+      for(let i=0;i<other.trail.length;i+=3){
+        const d=wDist(px,py,other.trail[i].x,other.trail[i].y).d;
+        if(d<oR+eR*1.5)danger+=(oR+eR*1.5-d)*2.8;
+      }
+    }
+  }
+  return danger;
+}
+
+function chooseEnemyAngle(e,eR,pR,dt){
+  const wd=wDist(e.x,e.y,head.x,head.y);
+  let goalAngle=e.wAngle;
+
+  // Procura fruta próxima quando não está em emboscada imediata
+  let nearFruit=null,bestFD=210;
+  for(const f of fruits){
+    const fd=wDist(e.x,e.y,f.x,f.y).d;
+    if(fd<bestFD){bestFD=fd;nearFruit=f;}
+  }
+
+  if(wd.d<340){
+    if(eR>pR*1.25){
+      // Se o jogador está muito mais grosso, evita colisão frontal e flanqueia
+      const away=Math.atan2(-wd.dy,-wd.dx);
+      goalAngle=normA(away+e.side*0.95);
+    }else if(e.tactic==="ambush"){
+      // Mira à frente da trajetória do jogador para cortar o caminho (emboscada)
+      const lead=Math.min(155,wd.d*0.52);
+      const ax=wrap(head.x+Math.cos(angle)*lead);
+      const ay=wrap(head.y+Math.sin(angle)*lead);
+      const ad=wDist(e.x,e.y,ax,ay);
+      goalAngle=Math.atan2(ad.dy,ad.dx);
+    }else{
+      // Flanqueia lateralmente para fechar o cerco
+      const baseA=Math.atan2(wd.dy,wd.dx);
+      goalAngle=normA(baseA+e.side*(wd.d>120?0.42:0.15));
+    }
+  }else if(nearFruit){
+    const fd=wDist(e.x,e.y,nearFruit.x,nearFruit.y);
+    goalAngle=Math.atan2(fd.dy,fd.dx);
+  }else{
+    e.wTimer-=dt;
+    if(e.wTimer<=0){e.wTimer=1.2+Math.random()*2;e.wAngle=e.angle+(Math.random()-.5)*2.0;}
+    goalAngle=e.wAngle;
+  }
+
+  // Testa ângulos candidatos ao redor do objetivo e escolhe o de menor perigo
+  const offsets=[0,-0.32,0.32,-0.68,0.68,-1.1,1.1];
+  let bestAng=normA(goalAngle),bestScore=Infinity;
+  for(const off of offsets){
+    const cand=normA(goalAngle+off);
+    const turnCost=Math.abs(normA(cand-e.angle))*9;
+    const scVal=dangerScore(e,eR,cand,pR)+turnCost;
+    if(scVal<bestScore){bestScore=scVal;bestAng=cand;}
+  }
+  return bestAng;
+}
+
 function update(dt){
   if(over)return;
   const pR=playerRadius();
@@ -169,11 +252,15 @@ function update(dt){
     spState.style.color=canSprint?"#2563eb":"#ef4444";
   }
   if(inputMode==="keys"){
-    let kx=(keys["d"]||keys["arrowright"]?1:0)-(keys["a"]||keys["arrowleft"]?1:0);
-    let ky=(keys["s"]||keys["arrowdown"]?1:0)-(keys["w"]||keys["arrowup"]?1:0);
+    const right=keys["d"]||keys["arrowright"]||keys["KeyD"]||keys["ArrowRight"];
+    const left=keys["a"]||keys["arrowleft"]||keys["KeyA"]||keys["ArrowLeft"];
+    const down=keys["s"]||keys["arrowdown"]||keys["KeyS"]||keys["ArrowDown"];
+    const up=keys["w"]||keys["arrowup"]||keys["KeyW"]||keys["ArrowUp"];
+    const kx=(right?1:0)-(left?1:0);
+    const ky=(down?1:0)-(up?1:0);
     if(kx||ky){
       const diff=normA(Math.atan2(ky,kx)-angle);
-      angle=normA(angle+Math.sign(diff)*Math.min(Math.abs(diff),TURN_SPD*1.2*dt));
+      angle=normA(angle+Math.sign(diff)*Math.min(Math.abs(diff),TURN_SPD*1.35*dt));
     }
   }else if(targetPt){
     const wx=cam.x+targetPt.x,wy=cam.y+targetPt.y;
@@ -204,17 +291,10 @@ function update(dt){
   }
 
   for(let ei=0;ei<enemies.length;ei++){
-    const e=enemies[ei],eR=enemyRadius(e),wd=wDist(e.x,e.y,head.x,head.y);
-    let desired=e.wAngle;
-    if(wd.d<280){
-      desired=Math.atan2(wd.dy,wd.dx);
-    }else{
-      e.wTimer-=dt;
-      if(e.wTimer<=0){e.wTimer=1.2+Math.random()*2;e.wAngle=e.angle+(Math.random()-.5)*2.2;}
-      desired=e.wAngle;
-    }
+    const e=enemies[ei],eR=enemyRadius(e);
+    const desired=chooseEnemyAngle(e,eR,pR,dt);
     const diff=normA(desired-e.angle);
-    e.angle=normA(e.angle+Math.sign(diff)*Math.min(Math.abs(diff),4.5*dt));
+    e.angle=normA(e.angle+Math.sign(diff)*Math.min(Math.abs(diff),5.4*dt));
     e.x=wrap(e.x+Math.cos(e.angle)*e.spd*dt);
     e.y=wrap(e.y+Math.sin(e.angle)*e.spd*dt);
     e.trail.unshift({x:e.x,y:e.y});
@@ -242,9 +322,7 @@ function update(dt){
     }
   }
 }
-function toScreen(wx,wy){
-  return {x:wx-cam.x,y:wy-cam.y};
-}
+function toScreen(wx,wy){return {x:wx-cam.x,y:wy-cam.y};}
 function drawSnake(tr,hx,hy,ang,colFill,colOut,r){
   if(!tr.length)return;
   ctx.save();ctx.lineCap="round";ctx.lineJoin="round";
