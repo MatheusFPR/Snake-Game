@@ -18,9 +18,9 @@ body{margin:0;padding:8px;font-family:sans-serif;display:flex;flex-direction:col
 .sprint-tag b{color:#2563eb}
 .wrap{position:relative;width:100%;max-width:520px;aspect-ratio:1/1;border-radius:14px;overflow:hidden;border:4px solid #3f6212;touch-action:none}
 canvas{width:100%;height:100%;display:block;cursor:crosshair}
-.ov{position:absolute;inset:0;background:rgba(15,23,42,.82);display:none;flex-direction:column;align-items:center;justify-content:center;color:#fff;text-align:center;padding:20px}
+.ov{position:absolute;inset:0;background:rgba(15,23,42,.85);display:none;flex-direction:column;align-items:center;justify-content:center;color:#fff;text-align:center;padding:20px}
 .ov.on{display:flex}
-.ov h2{margin:0 0 8px;color:#facc15;font-size:2rem}
+.ov h2{margin:0 0 8px;color:#f87171;font-size:2rem}
 .ov .fs{font-size:1.3rem;color:#4ade80;font-weight:700;margin:10px 0 18px}
 button{background:#22c55e;color:#052e16;border:0;border-radius:10px;padding:12px 24px;font-size:1rem;font-weight:700;cursor:pointer}
 .hint{margin-top:6px;font-size:.78rem;color:#6b7280;text-align:center}
@@ -35,24 +35,24 @@ button{background:#22c55e;color:#052e16;border:0;border-radius:10px;padding:12px
 <div class="wrap">
   <canvas id="c" width="520" height="520"></canvas>
   <div class="ov" id="ov">
-    <h2>Fim de Jogo — Modo Pac-Man!</h2>
+    <h2>Fim de Jogo</h2>
     <div id="reason">Você colidiu!</div>
     <div class="fs" id="fs">Placar final: 0</div>
     <button id="rb" type="button">Reiniciar Jogo</button>
   </div>
 </div>
-<div class="hint">W A S D, setas ou mouse/touch • Shift dá sprint e diminui o tamanho • Ao morrer, vira Pac-Man</div>
+<div class="hint">W A S D, setas ou mouse/touch • Shift dá sprint e diminui o tamanho • Coma frutas para crescer e engrossar</div>
 <script>
 const c=document.getElementById("c"),ctx=c.getContext("2d");
 const sc=document.getElementById("sc"),spState=document.getElementById("spState"),fr=document.getElementById("fr");
 const ov=document.getElementById("ov"),fs=document.getElementById("fs"),rb=document.getElementById("rb"),reasonEl=document.getElementById("reason");
-const MAP=1200,TILE=40,BASE_SPD=125,SPRINT_MULT=1.9,TURN_SPD=7.5,FRUIT_R=17;
+const MAP=1200,TILE=40,BASE_SPD=125,SPRINT_MULT=1.9,TURN_SPD=7.5,FRUIT_R=16;
 const MIN_LEN=36,START_LEN=85,SHRINK_RATE=26,ENEMY_COUNT=4,BASE_R=8.5,MAX_R=22;
 const FR=["🍎","🍌","🍇","🍓","🍊","🍉","🍍","🍒"];
 const E_COLS=[["#ef4444","#991b1b"],["#a855f7","#6b21a8"],["#f97316","#9a3412"],["#ec4899","#9d174d"]];
 const FLOWERS=Array.from({length:56},(_,i)=>({x:((i*97)%MAP),y:((i*151)%MAP),r:2.5+i%3,col:i%2?"#fef08a":"#fbcfe8"}));
 let head,angle,targetPt=null,inputMode="mouse",keys={},trail=[],targetLen=START_LEN;
-let fruits=[],parts=[],enemies=[],score=0,bonusSpd=0,shiftHeld=false,cam={x:0,y:0},lastT=0,over=false,pacTime=0,raf;
+let fruits=[],parts=[],enemies=[],score=0,bonusSpd=0,shiftHeld=false,cam={x:0,y:0},lastT=0,over=false,raf;
 
 function normA(a){while(a>Math.PI)a-=Math.PI*2;while(a<-Math.PI)a+=Math.PI*2;return a;}
 function wrap(v){return (v%MAP+MAP)%MAP;}
@@ -62,16 +62,19 @@ function wDist(ax,ay,bx,by){
   if(dy>MAP/2)dy-=MAP;if(dy<-MAP/2)dy+=MAP;
   return {dx,dy,d:Math.hypot(dx,dy)};
 }
-function playerRadius(){return Math.min(MAX_R,BASE_R+Math.max(0,targetLen-START_LEN)*0.045);}
-function enemyRadius(e){return Math.min(MAX_R,BASE_R+Math.max(0,e.len-75)*0.045);}
-
+function playerRadius(){
+  return Math.min(MAX_R,BASE_R+Math.max(0,targetLen-START_LEN)*0.045);
+}
+function enemyRadius(e){
+  return Math.min(MAX_R,BASE_R+Math.max(0,e.len-75)*0.045);
+}
 function randomFruit(x,y,excludeIdx){
   let i=Math.floor(Math.random()*FR.length);
   if(excludeIdx!==undefined&&i===excludeIdx)i=(i+1)%FR.length;
   return {x:x!==undefined?wrap(x):60+Math.random()*(MAP-120),y:y!==undefined?wrap(y):60+Math.random()*(MAP-120),i};
 }
 function ensureFruits(){
-  while(fruits.length<16){
+  while(fruits.length<14){
     fruits.push(randomFruit(undefined,undefined,fruits.length?fruits[fruits.length-1].i:0));
   }
 }
@@ -80,7 +83,7 @@ function dropFruitsFromTrail(tr,maxCount){
   let dropped=0;
   for(let i=0;i<tr.length&&dropped<maxCount;i+=step){
     const p=tr[i];
-    fruits.push(randomFruit(p.x+(Math.random()-.5)*22,p.y+(Math.random()-.5)*22));
+    fruits.push(randomFruit(p.x+(Math.random()-.5)*18,p.y+(Math.random()-.5)*18));
     dropped++;
   }
 }
@@ -98,12 +101,13 @@ function burst(x,y,col){
   }
 }
 function endGame(msg){
-  if(over)return;
-  dropFruitsFromTrail(trail,12);
-  over=true;pacTime=0;
-  reasonEl.textContent=msg;fs.textContent="Placar final: "+score;ov.classList.add("on");
+  dropFruitsFromTrail(trail,10);
+  over=true;reasonEl.textContent=msg;fs.textContent="Placar final: "+score;ov.classList.add("on");
 }
-function hud(){sc.textContent=score;fr.textContent=FR[fruits.length?fruits[0].i:0];}
+function hud(){
+  sc.textContent=score;
+  fr.textContent=FR[fruits.length?fruits[0].i:0];
+}
 function init(){
   head={x:MAP/2,y:MAP/2};angle=0;targetPt=null;inputMode="mouse";
   targetLen=START_LEN;bonusSpd=0;score=0;parts=[];fruits=[];over=false;
@@ -150,8 +154,9 @@ function trimTrail(tr,maxLen){
   return kept;
 }
 function update(dt){
-  if(over){pacTime+=dt*10;return;}
-  const pR=playerRadius(),canSprint=targetLen>MIN_LEN,sprinting=shiftHeld&&canSprint;
+  if(over)return;
+  const pR=playerRadius();
+  const canSprint=targetLen>MIN_LEN,sprinting=shiftHeld&&canSprint;
   if(sprinting){
     targetLen=Math.max(MIN_LEN,targetLen-SHRINK_RATE*dt);
     spState.textContent="ATIVO";spState.style.color="#16a34a";
@@ -190,17 +195,24 @@ function update(dt){
       burst(f.x,f.y);fruits.splice(fi,1);ensureFruits();hud();
     }
   }
+
   const skipPts=Math.max(14,Math.round(pR*4.2/(spd*dt||1)));
   for(let i=skipPts;i<trail.length;i++){
     if(wDist(head.x,head.y,trail[i].x,trail[i].y).d<pR*1.15){
       return endGame("A cobrinha colidiu com ela mesma!");
     }
   }
+
   for(let ei=0;ei<enemies.length;ei++){
     const e=enemies[ei],eR=enemyRadius(e),wd=wDist(e.x,e.y,head.x,head.y);
     let desired=e.wAngle;
-    if(wd.d<280){desired=Math.atan2(wd.dy,wd.dx);}
-    else{e.wTimer-=dt;if(e.wTimer<=0){e.wTimer=1.2+Math.random()*2;e.wAngle=e.angle+(Math.random()-.5)*2.2;}desired=e.wAngle;}
+    if(wd.d<280){
+      desired=Math.atan2(wd.dy,wd.dx);
+    }else{
+      e.wTimer-=dt;
+      if(e.wTimer<=0){e.wTimer=1.2+Math.random()*2;e.wAngle=e.angle+(Math.random()-.5)*2.2;}
+      desired=e.wAngle;
+    }
     const diff=normA(desired-e.angle);
     e.angle=normA(e.angle+Math.sign(diff)*Math.min(Math.abs(diff),4.5*dt));
     e.x=wrap(e.x+Math.cos(e.angle)*e.spd*dt);
@@ -210,7 +222,9 @@ function update(dt){
 
     for(let fi=fruits.length-1;fi>=0;fi--){
       const f=fruits[fi];
-      if(wDist(e.x,e.y,f.x,f.y).d<eR+FRUIT_R*.85){e.len+=14;fruits.splice(fi,1);ensureFruits();}
+      if(wDist(e.x,e.y,f.x,f.y).d<eR+FRUIT_R*.85){
+        e.len+=14;fruits.splice(fi,1);ensureFruits();
+      }
     }
     for(let i=0;i<e.trail.length;i++){
       if(wDist(head.x,head.y,e.trail[i].x,e.trail[i].y).d<pR+eR*.85){
@@ -219,13 +233,18 @@ function update(dt){
     }
     for(let i=skipPts;i<trail.length;i++){
       if(wDist(e.x,e.y,trail[i].x,trail[i].y).d<eR+pR*.85){
-        burst(e.x,e.y,e.col[0]);dropFruitsFromTrail(e.trail,8);
-        score+=3;targetLen+=24;hud();enemies[ei]=makeEnemy(ei);break;
+        burst(e.x,e.y,e.col[0]);
+        dropFruitsFromTrail(e.trail,8);
+        score+=3;targetLen+=24;hud();
+        enemies[ei]=makeEnemy(ei);
+        break;
       }
     }
   }
 }
-function toScreen(wx,wy){return {x:wx-cam.x,y:wy-cam.y};}
+function toScreen(wx,wy){
+  return {x:wx-cam.x,y:wy-cam.y};
+}
 function drawSnake(tr,hx,hy,ang,colFill,colOut,r){
   if(!tr.length)return;
   ctx.save();ctx.lineCap="round";ctx.lineJoin="round";
@@ -246,16 +265,7 @@ function drawSnake(tr,hx,hy,ang,colFill,colOut,r){
   ctx.fillStyle="#0f172a";ctx.beginPath();
   ctx.arc(hs.x+fx+sx+Math.cos(ang)*1.2,hs.y+fy+sy+Math.sin(ang)*1.2,pupR,0,7);
   ctx.arc(hs.x+fx-sx+Math.cos(ang)*1.2,hs.y+fy-sy+Math.sin(ang)*1.2,pupR,0,7);
-  ctx.fill();ctx.restore();
-}
-function drawPacMan(){
-  const hs=toScreen(head.x,head.y),r=Math.max(14,playerRadius()*1.25),mouth=Math.abs(Math.sin(pacTime))*0.45;
-  ctx.save();ctx.fillStyle="#facc15";ctx.strokeStyle="#854d0e";ctx.lineWidth=2.5;
-  ctx.beginPath();ctx.moveTo(hs.x,hs.y);
-  ctx.arc(hs.x,hs.y,r,angle+mouth,angle+Math.PI*2-mouth);
-  ctx.closePath();ctx.fill();ctx.stroke();
-  ctx.fillStyle="#0f172a";ctx.beginPath();
-  ctx.arc(hs.x-Math.sin(angle)*r*.35,hs.y+Math.cos(angle)*r*.35,2.5,0,7);ctx.fill();
+  ctx.fill();
   ctx.restore();
 }
 function draw(now){
@@ -267,10 +277,6 @@ function draw(now){
       ctx.fillRect(x-cam.x,y-cam.y,TILE+1,TILE+1);
     }
   }
-  const windX=((now*.06)%(c.width+160))-80;
-  const grad=ctx.createLinearGradient(windX-80,0,windX+80,0);
-  grad.addColorStop(0,"rgba(255,255,255,0)");grad.addColorStop(.5,"rgba(255,255,255,.11)");grad.addColorStop(1,"rgba(255,255,255,0)");
-  ctx.fillStyle=grad;ctx.fillRect(0,0,c.width,c.height);
   FLOWERS.forEach((fl,idx)=>{
     const sp=toScreen(fl.x,fl.y);
     if(sp.x<-20||sp.x>c.width+20||sp.y<-20||sp.y>c.height+20)return;
@@ -286,12 +292,8 @@ function draw(now){
   });
   ctx.restore();
   enemies.forEach(e=>drawSnake(e.trail,e.x,e.y,e.angle,e.col[0],e.col[1],enemyRadius(e)));
-  if(!over){
-    const sprinting=shiftHeld&&targetLen>MIN_LEN;
-    drawSnake(trail,head.x,head.y,angle,sprinting?"#60a5fa":"#3b82f6","#1d4ed8",playerRadius());
-  }else{
-    drawPacMan();
-  }
+  const pR=playerRadius(),sprinting=shiftHeld&&targetLen>MIN_LEN;
+  drawSnake(trail,head.x,head.y,angle,sprinting?"#60a5fa":"#3b82f6","#1d4ed8",pR);
   parts=parts.filter(p=>p.life>0);
   parts.forEach(p=>{
     p.x=wrap(p.x+p.vx);p.y=wrap(p.y+p.vy);p.life-=.035;
@@ -302,16 +304,18 @@ function draw(now){
   const ms=86,mx=c.width-ms-10,my=c.height-ms-10;
   ctx.fillStyle="rgba(15,23,42,.55)";ctx.fillRect(mx,my,ms,ms);
   ctx.strokeStyle="rgba(255,255,255,.4)";ctx.strokeRect(mx,my,ms,ms);
-  ctx.fillStyle="#fde047";fruits.forEach(f=>{ctx.beginPath();ctx.arc(mx+f.x/MAP*ms,my+f.y/MAP*ms,2,0,7);ctx.fill();});
+  ctx.fillStyle="#fde047";
+  fruits.forEach(f=>{ctx.beginPath();ctx.arc(mx+f.x/MAP*ms,my+f.y/MAP*ms,2,0,7);ctx.fill();});
   enemies.forEach(e=>{ctx.fillStyle=e.col[0];ctx.beginPath();ctx.arc(mx+e.x/MAP*ms,my+e.y/MAP*ms,2.6,0,7);ctx.fill();});
   ctx.fillStyle="#60a5fa";ctx.beginPath();ctx.arc(mx+head.x/MAP*ms,my+head.y/MAP*ms,3.2,0,7);ctx.fill();
 }
 function loop(now){
-  const dt=Math.min(.05,(now-lastT)/1000||0);lastT=now;update(dt);draw(now);
+  const dt=Math.min(.05,(now-lastT)/1000||0);
+  lastT=now;update(dt);draw(now);
   if(!over)raf=requestAnimationFrame(loop);
 }
 init();
-<\/script>
+</script>
 </body>
 </html>"""
 
